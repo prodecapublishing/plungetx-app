@@ -1625,7 +1625,10 @@ if (!store.get('safetyOk')) {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register(new URL('sw.js', document.baseURI).href).then((reg) => {
+    // Scope is this directory, whether the site is /app/ or /plungetx-app/.
+    const base = new URL(document.baseURI);
+    if (!base.pathname.endsWith('/')) base.pathname = base.pathname.replace(/[^/]*$/, '');
+    navigator.serviceWorker.register(new URL('sw.js', base).href, { scope: base.href }).then((reg) => {
       const urls = [];
       for (const name of ['george', 'harper_32']) {
         CLIP_IDS.forEach((id) => urls.push(new URL(`audio/${name}/${id}.mp3`, document.baseURI).href));

@@ -57,13 +57,12 @@ After the first online load, the service worker keeps the app shell, the fonts, 
 
 ## Deploy
 
-Relative URLs are used throughout (`css/app.css`, `js/app.js`, `audio/...`, manifest `start_url` and `scope` of `./`). GitHub Pages can serve the site from a project subpath.
+Relative URLs are used throughout (`css/app.css`, `js/app.js`, `audio/...`, manifest `start_url` and `scope` of `./`). The service worker is registered for the directory that contains the page, so the same files work at either address below.
 
-On GitHub: Settings → Pages → branch `main`, folder `/`. The site is then:
+Two publishes are intended:
 
-https://prodecapublishing.github.io/plungetx-app/
-
-Do not add a `CNAME` here. `plungetx.com` is already attached to the PlungeTX marketing repository.
+- **https://plungetx.com/app/** — the files in this repo, copied into the `app/` folder of [PlungeTX](https://github.com/prodecapublishing/PlungeTX). The marketing site and its `CNAME` stay put. History stays on `plungetx.com` under the existing `ptx_*` keys.
+- **https://prodecapublishing.github.io/plungetx-app/** — GitHub Pages for this repo. `.github/workflows/pages.yml` publishes the repository root when `main` changes. In the repo settings, Pages must use **GitHub Actions** as the source. Do not add a `CNAME` here. `plungetx.com` belongs to the PlungeTX repository.
 
 ### Pointing plungetx.com/app at this app
 
