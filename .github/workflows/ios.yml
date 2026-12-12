@@ -26,6 +26,8 @@ jobs:
         run: node scripts/stage-www.mjs
       - name: Sync iOS
         run: npx cap sync ios
+      - name: Check HealthKit signing is wired
+        run: python3 scripts/check-healthkit-signing.py
       - name: Build for the simulator
         run: |
           xcodebuild \
@@ -85,8 +87,9 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           echo "App Store build number ${{ github.run_number }}"
-          # Do not sign the archive. Development signing needs a registered device.
-          # Export with method app-store-connect creates the distribution profile.
+          # Sign the archive. An unsigned archive never embeds App.entitlements,
+          # and export will not add HealthKit later. Identity is Apple Distribution
+          # on the App target only, so Xcode does not ask for a development profile.
           xcodebuild archive \
             -project ios/App/App.xcodeproj \
             -scheme App \
@@ -94,11 +97,16 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            -allowProvisioningUpdates \
+            DEVELOPMENT_TEAM=S7AR9S7F9C \
+            CODE_SIGN_STYLE=Automatic \
+            "App:CODE_SIGN_IDENTITY=Apple Distribution" \
+            CODE_SIGN_ENTITLEMENTS=App/App.entitlements \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            MARKETING_VERSION=1.0
+            MARKETING_VERSION=1.0 \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
           xcodebuild \
             -exportArchive \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
@@ -109,5 +117,6 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
           IPA=$(ls "$RUNNER_TEMP/export"/*.ipa | head -1)
+          python3 scripts/check-healthkit-signing.py "$IPA"
           xcrun altool --upload-app --type ios --file "$IPA" \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
