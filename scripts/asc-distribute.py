@@ -195,14 +195,22 @@ def install_profile(token, bundle_uuid, cert_id, work, profile_name=PROFILE_NAME
     return profile_id, raw_profile, parsed
 
 
-def ensure_bundle(token, identifier, name):
-    """Find the App ID, registering it with HealthKit if it does not exist yet."""
-    status, bundles = api(token, "GET", f"/v1/bundleIds?filter[identifier]={identifier}&limit=5")
+def find_bundle(token, identifier):
+    """The App ID whose identifier is exactly this one, or None."""
+    status, bundles = api(token, "GET", f"/v1/bundleIds?filter[identifier]={identifier}&limit=50")
     if status != 200 or bundles is None:
         raise SystemExit(f"Could not look up bundle id {identifier} (HTTP {status}).")
-    match = [b for b in bundles.get("data") or [] if (b.get("attributes") or {}).get("identifier") == identifier]
-    if match:
-        return match[0]["id"]
+    for item in bundles.get("data") or []:
+        if (item.get("attributes") or {}).get("identifier") == identifier:
+            return item["id"]
+    return None
+
+
+def ensure_bundle(token, identifier, name):
+    """Find the App ID, registering it with HealthKit if it does not exist yet."""
+    found = find_bundle(token, identifier)
+    if found:
+        return found
     status, created = api(token, "POST", "/v1/bundleIds", {
         "data": {
             "type": "bundleIds",
@@ -235,10 +243,11 @@ def install_into_xcode(raw_profile, profile_uuid):
 
 def prepare():
     token = tok()
-    status, bundles = api(token, "GET", "/v1/bundleIds?filter[identifier]=com.plungetx.app&limit=1")
-    if status != 200 or not bundles or not bundles.get("data"):
-        raise SystemExit(f"Could not find bundle id com.plungetx.app (HTTP {status}).")
-    bundle_uuid = bundles["data"][0]["id"]
+    # filter[identifier] matches by prefix, so com.plungetx.app also returns
+    # com.plungetx.app.watchkitapp. Match the identifier exactly.
+    bundle_uuid = find_bundle(token, BUNDLE)
+    if not bundle_uuid:
+        raise SystemExit(f"Could not find bundle id {BUNDLE}.")
     make_room(token)
 
     work = Path(os.environ["RUNNER_TEMP"]) / "signing"
