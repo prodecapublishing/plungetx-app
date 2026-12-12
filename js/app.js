@@ -1,6 +1,8 @@
 import { store, exportBackup, normalizeBackup } from './store.js';
 import { createAudio } from './audio.js';
 import { createVoice, CLIP_IDS } from './voice.js';
+import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart } from './native.js';
+import { mergeSamples, summarizeHr, hrShareLine, chartSvg } from './heart.js';
 import {
   C, CALM, HARD_COLD, SCAN, HARD_HEAT, SAVAGE_COLD, SAVAGE_HEAT,
   breathIntro, letGoRound, holdCue, minutesIn, roundOf, awardClips, coachLine
@@ -13,13 +15,14 @@ const DEF = {
   i: { preset: 'intermediate', custom: 3, prep: 2, voice: true, tempOn: true, tempF: 50, music: true, track: 'drift' },
   s: { preset: 'classic', custom: 15, voice: true, tempF: 175, music: true, track: 'firstlight' },
   c: { rounds: 3, hot: 12, cold: 2, trans: 1, order: 'hc', hotF: 175, coldF: 50, voice: true, music: true, trackHot: 'cedar', trackCold: 'drift' },
-  g: { voice: 'harper_32', musicVol: 0.7, coach: 'calm' }
+  g: { voice: 'harper_32', musicVol: 0.7, coach: 'calm', heart: false }
 };
 
 const saved = store.get('settings', {});
 const S = {};
 for (const key of Object.keys(DEF)) S[key] = Object.assign({}, DEF[key], saved[key] || {});
 if (!['harper_32', 'george', 'john-rhys-davies'].includes(S.g.voice)) S.g.voice = 'harper_32';
+if (typeof S.g.heart !== 'boolean') S.g.heart = false;
 if (S.s.track === 'cedar') S.s.track = 'firstlight';
 if (!['off', 'firstlight', 'hearth', 'stillness'].includes(S.s.track)) S.s.track = 'firstlight';
 
@@ -71,7 +74,9 @@ function show(id) {
   Object.entries(NAV).forEach(([key, nid]) => {
     $(nid).setAttribute('aria-current', key === id ? 'page' : 'false');
   });
-  if (theme) theme.content = (id === 'breath' || id === 'bath') ? '#06161f' : '#f4fafb';
+  const dark = id === 'breath' || id === 'bath';
+  if (theme) theme.content = dark ? '#06161f' : '#f4fafb';
+  setStatusBar(dark);
   window.scrollTo(0, 0);
   audio.stopPreview();
   clearPreviewBtn();
@@ -268,8 +273,12 @@ function setPhase(name) {
   sess.savageKind = null;
   sess.savageBag = [];
   sess.nextSavage = null;
+  if (name === 'done') haptic('success');
+  else haptic('medium');
   const enter = sess.enter[name];
   if (enter) enter();
+  markContrastPhase();
+  syncEndNote();
 }
 function shuffleIds(list) {
   const bag = list.slice();
@@ -314,13 +323,14 @@ function startLoop(fn) {
     fn();
   };
   sess._step = step;
-  loopId = setInterval(step, 200);
+  loopId = setInterval(() => { paintHr(); step(); }, 200);
 }
 function stopLoop() {
   if (loopId) clearInterval(loopId);
   loopId = null;
 }
 async function wake() {
+  keepAwake(true);
   try {
     if (!navigator.wakeLock || wakeLock) return;
     wakeLock = await navigator.wakeLock.request('screen');
@@ -328,6 +338,7 @@ async function wake() {
   } catch (e) {}
 }
 function unwake() {
+  keepAwake(false);
   try { if (wakeLock) wakeLock.release(); } catch (e) {}
   wakeLock = null;
 }
@@ -336,6 +347,7 @@ function pauseSession(btn, auto) {
   sess.paused = true;
   sess.autoPaused = !!auto;
   sess.pauseStart = Date.now();
+  cancelEnd();
   voice.cancel();
   audio.suspend();
   if (btn) btn.textContent = 'Resume';
@@ -347,6 +359,7 @@ function resumeSession(btn) {
   sess.paused = false;
   sess.autoPaused = false;
   audio.resume();
+  syncEndNote();
   if (btn) btn.textContent = 'Pause';
   setPlaying(true);
 }
@@ -377,10 +390,123 @@ function armStop(btn, fn) {
 function endSession() {
   if (sess) sess.over = true;
   stopLoop();
+  cancelEnd();
   unwake();
+  stopHeart();
   audio.keepAlive(false);
   audio.resume();
   setPlaying(false);
+}
+
+let hrSamples = [];
+let hrLast = null;
+let hrState = 'off';
+
+function secondsLeft() {
+  if (!sess) return null;
+  const t = phaseT();
+  if (sess.type === 'bath') {
+    if (sess.phase === 'prep') return (sess.prep - t) + 12 + sess.dur;
+    if (sess.phase === 'enter') return (12 - t) + sess.dur;
+    if (sess.phase === 'cold') return sess.dur - t;
+    return null;
+  }
+  if (sess.type === 'sauna') return sess.phase === 'heat' ? sess.dur - t : null;
+  if (sess.type === 'contrast') {
+    const step = cxStep();
+    if (!step) return null;
+    let left = Math.max(0, step.d - t);
+    for (let i = sess.idx + 1; i < sess.steps.length; i++) left += sess.steps[i].d;
+    return left;
+  }
+  if (sess.type === 'breath') {
+    if (sess.phase === 'intro') return sess.introLen - t;
+    if (sess.phase === 'breathing') return sess.N * sess.P - t;
+    if (sess.phase === 'recover') return 17.8 - t;
+    if (sess.phase === 'release') return 4 - t;
+  }
+  return null;
+}
+function syncEndNote() {
+  if (!isNative() || !sess || sess.over || sess.paused) return;
+  const left = secondsLeft();
+  if (left == null || left < 1) { cancelEnd(); return; }
+  const body = sess.type === 'sauna'
+    ? 'Sauna time is up.'
+    : sess.type === 'contrast'
+      ? 'Contrast session is complete.'
+      : sess.type === 'breath'
+        ? 'Time for the next breath.'
+        : 'Time to step out of the plunge.';
+  scheduleEnd(Date.now() + left * 1000, body);
+}
+function markContrastPhase() {
+  if (!sess || sess.type !== 'contrast' || !sess.steps) return;
+  const now = Date.now();
+  if (!sess.hrPhases) sess.hrPhases = [];
+  const prev = sess.hrPhases[sess.hrPhases.length - 1];
+  if (prev && !prev.end) prev.end = now;
+  const step = sess.steps[sess.idx];
+  if (step && (step.k === 'h' || step.k === 'c')) sess.hrPhases.push({ k: step.k, start: now });
+}
+function paintHr() {
+  const el = $('baHr');
+  if (!el) return;
+  if (!sess || sess.over || sess.type === 'breath' || !isNative() || !S.g.heart) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  if (hrState === 'denied') {
+    el.textContent = 'Heart rate is off. Allow PlungeTX in the Health app to turn it on.';
+    return;
+  }
+  if (!hrLast) {
+    el.textContent = 'Waiting for Apple Watch. Heart rate in Health can lag when no workout is running.';
+    return;
+  }
+  const ago = Math.max(0, Math.round((Date.now() - hrLast.t) / 1000));
+  el.textContent = ago < 8 ? `${hrLast.bpm} bpm` : `${hrLast.bpm} bpm · last reading ${ago}s ago`;
+}
+async function beginHeart() {
+  hrSamples = [];
+  hrLast = null;
+  hrState = 'off';
+  paintHr();
+  if (!sess || sess.type === 'breath' || !isNative() || !S.g.heart) return;
+  const auth = await requestHeart();
+  if (!auth || !auth.granted) {
+    hrState = 'denied';
+    paintHr();
+    return;
+  }
+  hrState = 'waiting';
+  const ok = await startHeart(sess.t0, (sample) => {
+    hrSamples.push(sample);
+    hrLast = sample;
+    hrState = 'live';
+    paintHr();
+  });
+  if (!ok) hrState = 'denied';
+  paintHr();
+}
+async function attachHeart(entry, started, phases) {
+  entry.started = started;
+  entry.ended = Date.now();
+  if (!isNative() || !S.g.heart || entry.type === 'breath') return entry;
+  const extra = await queryHeart(started, entry.ended);
+  const hr = summarizeHr(mergeSamples(hrSamples, extra), phases, entry.ended);
+  if (hr) entry.hr = hr;
+  hrSamples = [];
+  hrLast = null;
+  return entry;
+}
+function withHrShare(card, hr) {
+  const line = hrShareLine(hr);
+  if (!line) return card;
+  card.lines = (card.lines || []).concat(line);
+  card.text = `${card.text} ${line}`;
+  return card;
 }
 function beginAudio() {
   audio.unlock();
@@ -394,7 +520,12 @@ function beginAudio() {
 
 function onBackground() {
   if (!sess || sess.over || sess.paused) return;
-  if (sess.type === 'breath') pauseSession($('brPause'), true);
+  if (sess.type === 'breath') {
+    cancelEnd();
+    pauseSession($('brPause'), true);
+    return;
+  }
+  syncEndNote();
 }
 function onForeground() {
   audio.resume();
@@ -576,13 +707,16 @@ $('brPause').onclick = (e) => pauseToggle(e.currentTarget);
 $('brStop').onclick = (e) => armStop(e.currentTarget, abort);
 $('bStart').onclick = startBreath;
 
-function finishBreath() {
+async function finishBreath() {
   const s = sess;
+  const started = s.t0;
   endSession();
   audio.playTrack(null, 8);
   audio.gong(50, 0.1);
   speak(C.finalRound);
-  const fresh = save({ type: 'breath', holds: s.holds, pace: S.b.pace, breaths: S.b.breaths });
+  const entry = { type: 'breath', holds: s.holds, pace: S.b.pace, breaths: S.b.breaths };
+  await attachHeart(entry, started, null);
+  const fresh = save(entry);
   speak(C.finishOhYeah);
   voiceOn = true;
   const best = s.holds.length ? Math.max(...s.holds) : 0;
@@ -597,8 +731,9 @@ function finishBreath() {
   };
   $('dTitle').textContent = 'Breathing complete';
   $('dSub').textContent = `Best hold ${fmt(best)} · Average ${fmt(avg)}`;
+  $('dFeel').hidden = false;
   const width = best || 1;
-  $('dBody').innerHTML = awardsHTML(fresh) + '<div class="bars">' + s.holds.map((h, i) =>
+  $('dBody').innerHTML = hrSummaryHTML(entry) + awardsHTML(fresh) + '<div class="bars">' + s.holds.map((h, i) =>
     `<div class="barrow"><span>Round ${i + 1}</span><div class="t"><i style="width:${Math.max(4, h / width * 100)}%"></i></div><b>${fmt(h)}</b></div>`
   ).join('') + '</div>';
   offerShare();
@@ -670,6 +805,7 @@ function startBath() {
   if (S.i.music) audio.playTrack(S.i.track, 5);
   setMedia('Ice bath');
   startLoop(tickBath);
+  beginHeart();
 }
 function tickBath() {
   const s = sess;
@@ -732,9 +868,11 @@ function heldSeconds(s, phaseName, cap) {
   if (!phaseName || s.phase === phaseName) return Math.round(Math.min(Math.max(phaseT(), 0), cap));
   return 0;
 }
-function finishBath(early) {
+async function finishBath(early) {
   const s = sess;
   const actual = heldSeconds(s, 'cold', s.dur);
+  const started = s.t0;
+  const phases = s.hrPhases;
   endSession();
   audio.playTrack(null, 6);
   if (!early) {
@@ -743,19 +881,22 @@ function finishBath(early) {
     audio.buzz([100, 80, 100]);
     speak(coachLine(hard(), C.timeStepOut, C.timeYouDid), true);
   } else voice.cancel();
-  const fresh = save({ type: 'bath', planned: s.dur, actual, tempF: S.i.tempOn ? S.i.tempF : null });
+  const entry = { type: 'bath', planned: s.dur, actual, tempF: S.i.tempOn ? S.i.tempF : null };
+  await attachHeart(entry, started, phases);
+  const fresh = save(entry);
   if (!early) speak(C.finishOhYeah);
   voiceOn = true;
   const n = last30().pl.length;
-  lastShare = {
+  lastShare = withHrShare({
     kind: 'ice', eyebrow: 'Cold plunge', big: fmt(actual), seconds: actual,
     unit: S.i.tempOn ? `in ${S.i.tempF}°F water` : 'in the cold',
     title: `${n} plunge${n === 1 ? '' : 's'} in the last 30 days`, lines: [],
     text: `Just did ${humanDur(actual)} in a ${S.i.tempOn ? S.i.tempF + '°F ' : ''}cold plunge. That's ${n} plunge${n === 1 ? '' : 's'} in the last 30 days.`
-  };
+  }, entry.hr);
   $('dTitle').textContent = early ? 'Plunge logged' : 'Plunge complete';
   $('dSub').textContent = `${fmt(actual)} in the water` + (S.i.tempOn ? ` at ${S.i.tempF}°F` : '');
-  $('dBody').innerHTML = awardsHTML(fresh) + '<p class="fine" style="text-align:center">Warm up on your own: move around, get dressed, and give it a few minutes before a hot shower.</p>';
+  $('dFeel').hidden = false;
+  $('dBody').innerHTML = hrSummaryHTML(entry) + awardsHTML(fresh) + '<p class="fine" style="text-align:center">Warm up on your own: move around, get dressed, and give it a few minutes before a hot shower.</p>';
   offerShare();
   show('done');
 }
@@ -768,12 +909,14 @@ $('baPlus').onclick = () => {
     if (step.k === 's') return;
     step.d += 30;
     speak(C.thirtyAdded);
+    syncEndNote();
     return;
   }
   if (sess.phase === 'cold' || sess.phase === 'heat') sess.dur += 30;
   else if (sess.phase === 'prep') sess.prep += 30;
   else return;
   speak(C.thirtyAdded);
+  syncEndNote();
 };
 $('iStart').onclick = startBath;
 
@@ -807,6 +950,7 @@ function startSauna() {
   if (S.s.music && S.s.track !== 'off') audio.playTrack(S.s.track, 6);
   setMedia('Sauna');
   startLoop(tickSauna);
+  beginHeart();
 }
 function tickSauna() {
   const s = sess;
@@ -841,9 +985,11 @@ function tickSauna() {
     setPhase('done');
   }
 }
-function finishSauna(early) {
+async function finishSauna(early) {
   const s = sess;
   const actual = heldSeconds(s, 'heat', s.dur);
+  const started = s.t0;
+  const phases = s.hrPhases;
   endSession();
   audio.playTrack(null, 8);
   if (!early) {
@@ -852,18 +998,21 @@ function finishSauna(early) {
     audio.buzz([100, 80, 100]);
     speak(coachLine(hard(), C.timeSitUp, C.timeYouEarned), true);
   } else voice.cancel();
-  const fresh = save({ type: 'sauna', planned: s.dur, actual, tempF: S.s.tempF });
+  const entry = { type: 'sauna', planned: s.dur, actual, tempF: S.s.tempF };
+  await attachHeart(entry, started, phases);
+  const fresh = save(entry);
   if (!early) speak(C.finishOhYeah);
   voiceOn = true;
   const n = last30().sa.length;
-  lastShare = {
+  lastShare = withHrShare({
     kind: 'heat', eyebrow: 'Sauna', big: fmt(actual), seconds: actual, unit: `at ${S.s.tempF}°F`,
     title: `${n} sauna${n === 1 ? '' : 's'} in the last 30 days`, lines: [],
     text: `${humanDur(actual)} in a ${S.s.tempF}°F sauna. That's ${n} sauna session${n === 1 ? '' : 's'} in the last 30 days.`
-  };
+  }, entry.hr);
   $('dTitle').textContent = early ? 'Sauna logged' : 'Sauna complete';
   $('dSub').textContent = `${fmt(actual)} at ${S.s.tempF}°F`;
-  $('dBody').innerHTML = awardsHTML(fresh) + '<p class="fine" style="text-align:center">Drink water and cool down gradually. Doing contrast? Head to the plunge once your breathing has settled.</p>';
+  $('dFeel').hidden = false;
+  $('dBody').innerHTML = hrSummaryHTML(entry) + awardsHTML(fresh) + '<p class="fine" style="text-align:center">Drink water and cool down gradually. Doing contrast? Head to the plunge once your breathing has settled.</p>';
   offerShare();
   show('done');
 }
@@ -884,6 +1033,7 @@ function startContrast() {
   setPhase('step');
   setMedia('Contrast');
   startLoop(tickContrast);
+  beginHeart();
 }
 function cxEnter() {
   const s = sess;
@@ -965,9 +1115,11 @@ function tickContrast() {
     else setPhase('done');
   }
 }
-function finishContrast(early) {
+async function finishContrast(early) {
   const s = sess;
   const c = S.c;
+  const started = s.t0;
+  const phases = s.hrPhases;
   endSession();
   audio.playTrack(null, 8);
   const heatParts = s.done.filter((x) => x.k === 'h');
@@ -982,27 +1134,30 @@ function finishContrast(early) {
     audio.buzz([100, 80, 100]);
     speak(hard() ? C.contrastEndHard : (endedCold ? C.contrastEndCold : C.contrastEndHeat), true);
   } else voice.cancel();
-  const fresh = save({
+  const entry = {
     type: 'contrast', rounds, heat, cold, hotF: c.hotF, coldF: c.coldF,
     hotMax: Math.max(0, ...heatParts.map((x) => x.s)),
     coldMax: Math.max(0, ...coldParts.map((x) => x.s)),
     steps: s.done
-  });
+  };
+  await attachHeart(entry, started, phases);
+  const fresh = save(entry);
   if (!early) speak(C.finishOhYeah);
   voiceOn = true;
-  lastShare = {
+  lastShare = withHrShare({
     kind: 'contrast', eyebrow: 'Hot and cold contrast', big: `${rounds}×`, seconds: heat + cold,
     unit: `round${rounds === 1 ? '' : 's'} of hot and cold`,
     title: `${humanDur(heat)} heat · ${humanDur(cold)} cold`,
     lines: [`${c.hotF}°F sauna · ${c.coldF}°F plunge`],
     text: `Just did ${rounds} round${rounds === 1 ? '' : 's'} of contrast: ${humanDur(heat)} in a ${c.hotF}°F sauna and ${humanDur(cold)} in a ${c.coldF}°F plunge`
-  };
+  }, entry.hr);
   $('v-bath').classList.remove('sauna');
   $('dTitle').textContent = early ? 'Contrast logged' : 'Contrast complete';
   $('dSub').textContent = `${rounds} round${rounds === 1 ? '' : 's'} · ${fmt(heat)} hot · ${fmt(cold)} cold`;
+  $('dFeel').hidden = false;
   const byRound = {};
   s.done.forEach((x) => { (byRound[x.r] = byRound[x.r] || { h: 0, c: 0 })[x.k] += x.s; });
-  $('dBody').innerHTML = awardsHTML(fresh) + '<div class="bars">' + Object.entries(byRound).map(([r, v]) =>
+  $('dBody').innerHTML = hrSummaryHTML(entry) + awardsHTML(fresh) + '<div class="bars">' + Object.entries(byRound).map(([r, v]) =>
     `<div class="barrow" style="grid-template-columns:72px 1fr 1fr"><span>Round ${r}</span><b style="text-align:left;color:var(--ember)">${fmt(v.h)} hot</b><b style="color:var(--glacier)">${fmt(v.c)} cold</b></div>`
   ).join('') + '</div><p class="fine" style="text-align:center">Drink water, and let your body rewarm on its own.</p>';
   offerShare();
@@ -1283,7 +1438,7 @@ function renderHistory() {
     ul.innerHTML = '<li class="empty" style="border:0;display:block">No sessions yet.</li>';
     return;
   }
-  const row = (e, ic, title, sub, right) => `<li><span class="ic">${ic}</span><span class="m"><b>${title}</b><small>${sub}${e.feel ? ` · <span class="feelt">felt ${FEEL[e.feel].toLowerCase()}</span>` : ''}${e.manual ? ' · logged by hand' : ''}</small></span><span class="r">${right}</span><button class="del" type="button" data-del="${e.t}" aria-label="Delete entry">×</button></li>`;
+  const row = (e, ic, title, sub, right) => `<li data-open="${e.t}"><span class="ic">${ic}</span><span class="m"><b>${title}</b><small>${sub}${e.feel ? ` · <span class="feelt">felt ${FEEL[e.feel].toLowerCase()}</span>` : ''}${e.manual ? ' · logged by hand' : ''}</small></span><span class="r">${right}</span><button class="del" type="button" data-del="${e.t}" aria-label="Delete entry">×</button></li>`;
   ul.innerHTML = h.map((e) => {
     const d = new Date(e.t);
     const when = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + (e.manual ? '' : ' · ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
@@ -1295,7 +1450,13 @@ function renderHistory() {
 }
 $('hList').addEventListener('click', (event) => {
   const button = event.target.closest('.del');
-  if (!button) return;
+  if (!button) {
+    const row = event.target.closest('[data-open]');
+    if (!row) return;
+    const entry = store.get('history', []).find((item) => item.t === +row.dataset.open);
+    if (entry) openSummary(entry);
+    return;
+  }
   if (button.classList.contains('armed')) {
     const t = +button.dataset.del;
     store.set('history', store.get('history', []).filter((x) => x.t !== t));
@@ -1589,6 +1750,72 @@ function pngBlob() {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: 'image/png' });
 }
+function activitySeconds(e) {
+  if (!e) return 0;
+  if (e.type === 'bath' || e.type === 'sauna') return e.actual || 0;
+  if (e.type === 'contrast') return (e.heat || 0) + (e.cold || 0);
+  if (e.type === 'breath') return Math.max(0, ...(e.holds || [0]));
+  return 0;
+}
+function hrSummaryHTML(e) {
+  const sec = activitySeconds(e);
+  const label = e.type === 'breath' ? 'Best hold' : e.type === 'contrast' ? 'Time in hot and cold' : 'Duration';
+  const chart = chartSvg(e);
+  const hr = e.hr;
+  const stats = hr && hr.samples && hr.samples.length
+    ? `<div class="hrstats"><span><small>Avg</small><b>${hr.avg}</b></span><span><small>Max</small><b>${hr.max}</b></span><span><small>Min</small><b>${hr.min}</b></span></div>`
+    : '';
+  const bands = hr && hr.phases && hr.phases.length ? '<p class="fine">Orange bands are heat. Teal bands are cold.</p>' : '';
+  const chartBlock = chart
+    ? `<div class="hrchart">${chart}${bands}<p class="fine">Beats per minute across the session, from Apple Health. Samples can lag when no workout is running.</p></div>`
+    : '';
+  return `<div class="hrsum"><p class="hint" style="margin:0">${label}</p><p class="hrdur">${fmt(sec)}</p>${stats}${chartBlock}</div>`;
+}
+function cardFromHistory(e) {
+  const sec = activitySeconds(e);
+  if (e.type === 'sauna') {
+    return withHrShare({
+      kind: 'heat', eyebrow: 'Sauna', big: fmt(sec), seconds: sec,
+      unit: e.tempF != null ? `at ${e.tempF}°F` : 'in the heat',
+      title: 'From the log', lines: [],
+      text: `${humanDur(sec)} in a ${e.tempF != null ? e.tempF + '°F ' : ''}sauna.`
+    }, e.hr);
+  }
+  if (e.type === 'contrast') {
+    return withHrShare({
+      kind: 'contrast', eyebrow: 'Hot and cold contrast', big: `${e.rounds || 1}×`, seconds: sec,
+      unit: `round${e.rounds === 1 ? '' : 's'} of hot and cold`,
+      title: `${humanDur(e.heat || 0)} heat · ${humanDur(e.cold || 0)} cold`,
+      lines: [],
+      text: `${e.rounds || 1} round${e.rounds === 1 ? '' : 's'} of contrast: ${humanDur(e.heat || 0)} hot and ${humanDur(e.cold || 0)} cold.`
+    }, e.hr);
+  }
+  if (e.type === 'breath') {
+    const holds = e.holds || [];
+    return {
+      kind: 'breath', eyebrow: 'Breathwork', big: fmt(sec), seconds: sec, unit: 'best breath hold',
+      title: `${holds.length} round${holds.length === 1 ? '' : 's'}`,
+      lines: [],
+      text: `Held my breath for ${humanDur(sec)}.`
+    };
+  }
+  return withHrShare({
+    kind: 'ice', eyebrow: 'Cold plunge', big: fmt(sec), seconds: sec,
+    unit: e.tempF != null ? `in ${e.tempF}°F water` : 'in the cold',
+    title: 'From the log', lines: [],
+    text: `${humanDur(sec)} in a ${e.tempF != null ? e.tempF + '°F ' : ''}cold plunge.`
+  }, e.hr);
+}
+function openSummary(e) {
+  const names = { sauna: 'Sauna', contrast: 'Contrast', breath: 'Breathing', bath: 'Cold plunge' };
+  $('dFeel').hidden = true;
+  $('dTitle').textContent = names[e.type] || 'Session';
+  $('dSub').textContent = new Date(e.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  $('dBody').innerHTML = hrSummaryHTML(e);
+  lastShare = cardFromHistory(e);
+  offerShare();
+  show('done');
+}
 function offerShare() {
   if (!lastShare || !(lastShare.seconds > 0)) lastShare = null;
   $('dShare').hidden = !lastShare;
@@ -1696,6 +1923,7 @@ document.addEventListener('keydown', unlockAll, { capture: true });
 fillTracks();
 bindControls();
 refresh();
+setupHeartSetting();
 renderHome();
 if (!store.get('safetyOk')) {
   $('v-home').hidden = true;
@@ -1704,6 +1932,41 @@ if (!store.get('safetyOk')) {
   document.body.dataset.view = 'safety';
 } else {
   show('home');
+}
+
+function setupHeartSetting() {
+  const native = isNative();
+  $('gHeartWeb').hidden = native;
+  $('gHeartNative').hidden = !native;
+  if (!native) return;
+  const box = $('gHeart');
+  box.checked = !!S.g.heart;
+  const hint = $('gHeartHint');
+  const describe = () => {
+    hint.textContent = S.g.heart
+      ? 'Shows the latest Apple Watch heart rate during plunge, sauna, and contrast. Samples can lag when no workout is running.'
+      : 'Off. Those sessions stay on the timer only.';
+  };
+  describe();
+  box.onchange = async () => {
+    if (!box.checked) {
+      S.g.heart = false;
+      store.set('settings', S);
+      describe();
+      return;
+    }
+    const auth = await requestHeart();
+    if (!auth || !auth.granted) {
+      box.checked = false;
+      S.g.heart = false;
+      store.set('settings', S);
+      hint.textContent = 'Heart rate stays off until you allow PlungeTX in Settings → Health → PlungeTX.';
+      return;
+    }
+    S.g.heart = true;
+    store.set('settings', S);
+    describe();
+  };
 }
 
 function warmVoice(name) {
@@ -1717,7 +1980,7 @@ function warmVoice(name) {
   navigator.serviceWorker.ready.then((ready) => send(ready.active)).catch(() => {});
 }
 
-if ('serviceWorker' in navigator) {
+if (!isNative() && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     // Scope is this directory, whether the site is /app/ or /plungetx-app/.
     const base = new URL(document.baseURI);

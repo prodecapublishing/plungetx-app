@@ -295,7 +295,7 @@ h1, h2, h3, .display { font-family: var(--display); margin: 0; text-wrap: balanc
 .link { color: var(--glacier); font-weight: 600; text-decoration: none; }
 
 .hist { list-style: none; margin: 0; padding: 0; }
-.hist li { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.hist li { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .hist .ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--glacier-soft); flex: none; }
 .hist .ic svg { width: 20px; height: 20px; }
 .hist .m { flex: 1; min-width: 0; }
@@ -388,6 +388,15 @@ h1, h2, h3, .display { font-family: var(--display); margin: 0; text-wrap: balanc
 .card h2 { font-size: 16px; margin-bottom: 4px; }
 .hint { color: var(--mist); font-size: 14px; margin: 8px 0 0; }
 .hint.brutal { color: #8a3b32; font-weight: 600; }
+.hrlive { margin: 8px 0 0; text-align: center; color: var(--frost); font-variant-numeric: tabular-nums; font-weight: 600; }
+.hrsum { margin: 8px 0 18px; }
+.hrdur { font-family: var(--display); font-size: 56px; line-height: 1; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+.hrstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 12px; }
+.hrstats span { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 8px; text-align: center; }
+.hrstats small { display: block; color: var(--mist); font-size: 12px; }
+.hrstats b { font-family: var(--display); font-size: 28px; font-variant-numeric: tabular-nums; }
+.hrchart { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 8px 8px 4px; }
+.hrchart svg { width: 100%; height: auto; display: block; }
 .row {
   display: flex;
   align-items: center;

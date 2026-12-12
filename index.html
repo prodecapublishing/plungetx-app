@@ -169,6 +169,17 @@
       <button class="btn2" type="button" id="gPreview" style="margin-top:12px">Preview voice</button>
     </div>
     <div class="card">
+      <h2>Heart rate</h2>
+      <p class="hint" id="gHeartWeb">Show heart rate (Apple Health) is available in the iPhone app.</p>
+      <div id="gHeartNative" hidden>
+        <div class="row" style="border:0">
+          <label for="gHeart">Show heart rate (Apple Health)</label>
+          <input type="checkbox" class="sw" id="gHeart">
+        </div>
+        <p class="hint" id="gHeartHint"></p>
+      </div>
+    </div>
+    <div class="card">
       <div class="row col" style="border:0;padding-top:0">
         <div class="between"><label for="gMusicVol">Music volume</label><span class="val" id="gMusicVolV"></span></div>
         <input type="range" id="gMusicVol" min="0" max="1" step="0.05" data-key="g.musicVol">
@@ -181,7 +192,7 @@
         <span aria-hidden="true">›</span>
       </button>
     </div>
-    <p class="fine">No sound on iPhone? Flip the silent switch off and turn the volume up. History stays on this phone under the same PlungeTX keys.</p>
+    <p class="fine">No sound on iPhone? Flip the silent switch off and turn the volume up. History stays on this phone under the same PlungeTX keys. <a class="link" href="privacy/">Privacy</a></p>
     <p class="fine">Harper is the voice until you choose another. Sauna music, also used for the hot half of contrast: “First Light Particles” by Yoiyami; “It’s Pouring” by SpringySpringo; “November Snow” by The Cynic Project. All CC0.</p>
     <p class="fine"><a class="link" href="https://plungetx.com/#pricing" target="_blank" rel="noopener">Rent a cold plunge delivered in the Houston area ›</a></p>
   </div>
@@ -315,6 +326,7 @@
       <div class="ringtext"><b id="baTime">0:00</b><small id="baSmall">until plunge</small></div>
     </div>
     <div class="s-label" id="baLabel">Breathe in</div>
+    <p class="hrlive" id="baHr" hidden></p>
     <div class="s-sub" id="baSub"></div>
   </div>
   <div class="s-dock"><button type="button" id="baStop">End</button><button type="button" id="baPause">Pause</button><button type="button" id="baPlus">+30s</button></div>
@@ -322,7 +334,7 @@
 
 <section class="view" id="v-done" hidden>
   <div class="done-hero"><h1 id="dTitle">Session complete</h1><p id="dSub"></p></div>
-  <div class="feel"><p>How do you feel?</p>
+  <div class="feel" id="dFeel"><p>How do you feel?</p>
     <div class="seg" id="feelSeg"><button type="button" data-f="1">Drained</button><button type="button" data-f="2">Flat</button><button type="button" data-f="3">Good</button><button type="button" data-f="4">Great</button><button type="button" data-f="5">Electric</button></div>
   </div>
   <div id="dBody"></div>

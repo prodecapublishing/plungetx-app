@@ -1,0 +1,24 @@
+{
+  "appId": "com.plungetx.app",
+  "appName": "PlungeTX",
+  "webDir": "www",
+  "backgroundColor": "#06161f",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#06161f",
+    "allowsLinkPreview": false,
+    "scrollEnabled": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 700,
+      "launchAutoHide": true,
+      "backgroundColor": "#06161f",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "overlaysWebView": true,
+      "style": "DARK"
+    }
+  }
+}

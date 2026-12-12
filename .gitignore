@@ -1,2 +1,10 @@
 inspo/
 .DS_Store
+node_modules/
+www/
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+ios/App/App/public/
+*.xcuserstate
+xcuserdata/

@@ -70,6 +70,10 @@ Results → **Export backup** downloads those three records as JSON. **Import ba
 
 After the first online load, the service worker keeps the app shell, the fonts, the sauna music, and the voice you have selected (about 8 MB). The other two voices are cached the next time you pick them, while you are online. A later visit with no signal still opens and still speaks in the voice you already used. The cache name is `plungetx-app-v5`.
 
+## iPhone app
+
+The same site ships as a native app from `ios/`, wrapped with Capacitor so the JavaScript stays as it is. Voices and music are copied into the app bundle. The service worker is not used inside that shell. Heart rate is an iPhone-only switch that reads Apple Health. How to put a build on TestFlight is in `docs/ios-release.md`. The store listing is in `docs/app-store-listing.md`.
+
 ## Deploy
 
 Relative URLs are used throughout (`css/app.css`, `js/app.js`, `audio/...`, manifest `start_url` and `scope` of `./`). The service worker is registered for the directory that contains the page, so the same files work at either address below.

@@ -1,0 +1,36 @@
+{
+  "name": "plungetx-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PlungeTX coach and the iOS shell that ships it.",
+  "scripts": {
+    "stage": "node scripts/stage-www.mjs",
+    "ios:sync": "node scripts/stage-www.mjs && cap sync ios"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prodecapublishing/plungetx-app.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/prodecapublishing/plungetx-app/issues"
+  },
+  "homepage": "https://github.com/prodecapublishing/plungetx-app#readme",
+  "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/local-notifications": "^9.0.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2"
+  }
+}

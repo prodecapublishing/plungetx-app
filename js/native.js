@@ -1,0 +1,117 @@
+/** Native shell hooks. On the website every call does nothing. */
+
+function bridge() {
+  const cap = window.Capacitor;
+  if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return null;
+  return cap;
+}
+
+function plugin(name) {
+  const cap = bridge();
+  if (!cap || !cap.Plugins) return null;
+  try { return cap.Plugins[name] || null; }
+  catch (e) { return null; }
+}
+
+export function isNative() { return !!bridge(); }
+
+export function haptic(kind) {
+  const h = plugin('Haptics');
+  if (!h) return;
+  const run = kind === 'success' || kind === 'warning'
+    ? h.notification({ type: kind === 'success' ? 'SUCCESS' : 'WARNING' })
+    : h.impact({ style: kind === 'light' ? 'LIGHT' : kind === 'heavy' ? 'HEAVY' : 'MEDIUM' });
+  if (run && run.catch) run.catch(() => {});
+}
+
+const NOTE_ID = 4101;
+
+export function cancelEnd() {
+  const n = plugin('LocalNotifications');
+  if (!n) return;
+  const run = n.cancel({ notifications: [{ id: NOTE_ID }] });
+  if (run && run.catch) run.catch(() => {});
+}
+
+export async function scheduleEnd(atMs, body) {
+  const n = plugin('LocalNotifications');
+  if (!n) return;
+  if (!atMs || atMs < Date.now() + 1500) {
+    cancelEnd();
+    return;
+  }
+  try {
+    let perm = await n.checkPermissions();
+    if (!perm || perm.display !== 'granted') perm = await n.requestPermissions();
+    if (!perm || perm.display !== 'granted') return;
+    await n.cancel({ notifications: [{ id: NOTE_ID }] });
+    await n.schedule({
+      notifications: [{
+        id: NOTE_ID,
+        title: 'PlungeTX',
+        body: body || 'Time.',
+        schedule: { at: new Date(atMs) }
+      }]
+    });
+  } catch (e) { /* the in-app timer still finishes the session */ }
+}
+
+export function keepAwake(on) {
+  const k = plugin('KeepAwake');
+  if (!k) return;
+  const run = on ? k.keepAwake() : k.allowSleep();
+  if (run && run.catch) run.catch(() => {});
+}
+
+export function setStatusBar(darkBackground) {
+  const s = plugin('StatusBar');
+  if (!s || !s.setStyle) return;
+  const run = s.setStyle({ style: darkBackground ? 'LIGHT' : 'DARK' });
+  if (run && run.catch) run.catch(() => {});
+  if (s.setOverlaysWebView) s.setOverlaysWebView({ overlay: true }).catch(() => {});
+}
+
+export async function requestHeart() {
+  const h = plugin('HealthHeart');
+  if (!h) return { granted: false, reason: 'unavailable' };
+  try { return await h.requestAuthorization(); }
+  catch (e) { return { granted: false, reason: 'denied' }; }
+}
+
+let heartListen = null;
+
+export async function startHeart(startMs, onSample) {
+  const h = plugin('HealthHeart');
+  if (!h) return false;
+  try {
+    if (heartListen && heartListen.remove) await heartListen.remove();
+    heartListen = await h.addListener('sample', (data) => {
+      if (data && data.bpm) onSample({ t: Number(data.t), bpm: Math.round(Number(data.bpm)) });
+    });
+    await h.start({ start: startMs });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+export async function stopHeart() {
+  if (heartListen && heartListen.remove) {
+    try { await heartListen.remove(); } catch (e) {}
+  }
+  heartListen = null;
+  const h = plugin('HealthHeart');
+  if (!h) return;
+  try { await h.stop(); } catch (e) {}
+}
+
+export async function queryHeart(startMs, endMs) {
+  const h = plugin('HealthHeart');
+  if (!h) return [];
+  try {
+    const res = await h.query({ start: startMs, end: endMs });
+    return (res && res.samples) || [];
+  } catch (e) {
+    return [];
+  }
+}
