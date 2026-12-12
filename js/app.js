@@ -412,6 +412,7 @@ function endSession() {
   audio.disarmSession();
   stopHrPoll();
   stopHub();
+  closeQs();
   stopHeart();
   audio.keepAlive(false);
   audio.resume();
@@ -633,6 +634,117 @@ function paintHub() {
     if (el.textContent !== msg) el.textContent = msg;
   }
 }
+// Session settings panel: change temperature, sensor, coach, voice and music
+// without stopping the timer. Contrast follows the half you are in now.
+function qsRole() {
+  const role = hubRole();
+  if (role) return role;
+  return sess && sess.type === 'bath' ? 'c' : 'h';
+}
+function qsTempKey(role) {
+  if (sess.type === 'sauna') return 's.tempF';
+  if (sess.type === 'bath') return 'i.tempF';
+  return role === 'h' ? 'c.hotF' : 'c.coldF';
+}
+function qsTrackKey(role) {
+  if (sess.type === 'bath') return 'i.track';
+  if (sess.type === 'contrast' && role === 'c') return 'c.trackCold';
+  return 's.track';
+}
+function qsCurrentTrack(role) {
+  if (sess.type === 'bath' && !S.i.music) return 'off';
+  if (sess.type === 'sauna' && !S.s.music) return 'off';
+  if (sess.type === 'contrast' && !S.c.music) return 'off';
+  return getK(qsTrackKey(role));
+}
+function paintQsTemp() {
+  if (!sess) return;
+  const role = qsRole();
+  const key = qsTempKey(role);
+  const live = hubOn() && hubLive[role];
+  const range = $('qsTemp');
+  const hot = role === 'h';
+  range.min = hot ? 120 : 28;
+  range.max = hot ? 220 : 68;
+  range.value = getK(key);
+  range.disabled = !!live;
+  $('qsTempName').textContent = hot ? 'Sauna temperature' : 'Plunge temperature';
+  $('qsTempV').textContent = live
+    ? `${Math.round(live.tempF * 10) / 10}°F · sensor`
+    : `${getK(key)}°F / ${fToC(getK(key))}°C`;
+  const hint = $('qsTempHint');
+  hint.hidden = !live;
+  hint.textContent = live ? 'Reading from your sensor. Turn the sensor off to set it yourself.' : '';
+  const h = S.g.hub;
+  const canHub = isNative() && h && h.host && Object.values(h.map || {}).includes(role);
+  $('qsHubRow').hidden = !canHub;
+  $('qsHub').checked = !!(h && h.on);
+}
+function openQs() {
+  if (!sess || sess.over) return;
+  const role = qsRole();
+  paintQsTemp();
+  $('qsVoice').checked = voiceOn;
+  const sel = $('qsTrack');
+  const cold = role === 'c';
+  const opts = cold
+    ? [['off', 'Off'], ['own', 'My own music']].concat(Object.entries(audio.tracks).filter(([, t]) => !t.file).map(([k, t]) => [k, t.name]))
+    : HEAT_TRACKS.map((t) => [t.id, t.name]);
+  sel.textContent = '';
+  opts.forEach(([v, name]) => {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = name;
+    sel.appendChild(o);
+  });
+  sel.value = qsCurrentTrack(role);
+  $('qsTrackName').textContent = cold ? 'Plunge music' : 'Sauna music';
+  $('qsVol').value = S.g.musicVol;
+  $('qsVolV').textContent = Math.round(S.g.musicVol * 100) + '%';
+  refresh();
+  $('qs').hidden = false;
+  document.body.classList.add('sharing');
+}
+function closeQs() {
+  $('qs').hidden = true;
+  document.body.classList.remove('sharing');
+}
+$('baGear').onclick = openQs;
+$('qsDone').onclick = closeQs;
+$('qsTemp').addEventListener('input', () => {
+  if (!sess) return;
+  const role = qsRole();
+  const f = +$('qsTemp').value;
+  const [a, b] = qsTempKey(role).split('.');
+  S[a][b] = f;
+  if (sess.type === 'bath') S.i.tempOn = true;
+  store.set('settings', S);
+  const chip = $('baTemp');
+  if (chip && !chip.hidden && (sess.type === 'sauna' || sess.type === 'bath')) chip.textContent = `${f}°F · ${fToC(f)}°C`;
+  paintQsTemp();
+});
+$('qsHub').onchange = () => {
+  S.g.hub.on = $('qsHub').checked;
+  store.set('settings', S);
+  if (S.g.hub.on) startHub();
+  else { stopHub(); hubLive = {}; }
+  paintQsTemp();
+};
+$('qsVoice').onchange = () => { voiceOn = $('qsVoice').checked; };
+$('qsTrack').onchange = () => {
+  if (!sess) return;
+  const role = qsRole();
+  const v = $('qsTrack').value;
+  const music = v !== 'off';
+  if (sess.type === 'bath') { S.i.music = music; if (music) S.i.track = v; }
+  else if (sess.type === 'sauna') { S.s.music = music; S.s.track = v; }
+  else { S.c.music = music; if (role === 'c') { if (music) S.c.trackCold = v; } else S.s.track = v; }
+  store.set('settings', S);
+  audio.setOwnMusic(v === 'own');
+  audio.playTrack(music && v !== 'own' ? v : 'off', 2);
+  if (sess.paused) audio.suspend();
+};
+$('qsVol').addEventListener('input', () => { $('qsVolV').textContent = Math.round(S.g.musicVol * 100) + '%'; });
 async function beginHeart() {
   startHub();
   hrSamples = [];

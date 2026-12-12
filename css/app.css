@@ -615,6 +615,15 @@ body[data-view="bath"] { background: var(--abyss); color: var(--frost); }
   padding-block: calc(20px + env(safe-area-inset-top, 0px)) 0;
   color: #93b3bd; font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase;
 }
+.s-right { display: flex; align-items: center; gap: 8px; }
+.gear { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--session-line); color: var(--frost); display: grid; place-items: center; background: rgba(15, 45, 60, 0.6); }
+.gear svg { width: 20px; height: 20px; }
+.sauna .gear { background: rgba(58, 34, 22, 0.6); border-color: #5a3524; }
+.qsbox { width: 100%; max-width: 420px; margin: auto 0; color: var(--ink); }
+.qsbox .val { color: var(--deep); }
+.qsbox .btn2 { color: var(--ink); width: 100%; }
+.qsbox h2 { margin-bottom: 2px; }
+.qsfield { width: auto; max-width: 60%; }
 .chip { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--session-line); text-transform: none; letter-spacing: 0; color: var(--frost); }
 .stage {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
