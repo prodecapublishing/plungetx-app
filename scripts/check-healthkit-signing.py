@@ -35,7 +35,12 @@ def require_file():
         raise SystemExit(f"{ENT} is missing {KEY}")
     if "com.apple.developer.healthkit.access" in data and data["com.apple.developer.healthkit.access"] not in ([], None):
         raise SystemExit("HealthKit access list must stay empty. Clinical records are not used.")
+    watch_ent = plistlib.loads((ROOT / "ios/App/Watch/Watch.entitlements").read_bytes())
+    if watch_ent.get(KEY) is not True:
+        raise SystemExit("ios/App/Watch/Watch.entitlements is missing " + KEY)
     pbx = (ROOT / "ios/App/App.xcodeproj/project.pbxproj").read_text()
+    if pbx.count("CODE_SIGN_ENTITLEMENTS = Watch/Watch.entitlements;") < 2:
+        raise SystemExit("The watch target does not point at Watch/Watch.entitlements.")
     if pbx.count("CODE_SIGN_ENTITLEMENTS = App/App.entitlements;") < 2:
         raise SystemExit("CODE_SIGN_ENTITLEMENTS does not point at the committed App/App.entitlements.")
     workflow = (ROOT / ".github/workflows/ios.yml").read_text()
@@ -48,7 +53,9 @@ def require_file():
     if "CODE_SIGN_STYLE=Manual" not in archive:
         raise SystemExit("The App Store archive is not manual signing.")
     script = (ROOT / "scripts/asc-distribute.py").read_text()
-    if "<string>manual</string>" not in script or "com.plungetx.app" not in script:
+    if "PlungeTXWatch:CODE_SIGN_ENTITLEMENTS=Watch/Watch.entitlements" not in archive:
+        raise SystemExit("The App Store archive does not sign the watch app with its entitlements.")
+    if "<string>manual</string>" not in script or "com.plungetx.app" not in script or "com.plungetx.app.watchkitapp" not in script:
         raise SystemExit("Export options are not manual, or they do not map com.plungetx.app.")
     if "ExportOptions.plist" not in export:
         raise SystemExit("The App Store export is not using the manual export options.")
@@ -70,20 +77,28 @@ def require_ipa(ipa):
             print(f"Bundled music path: {hits[0]}")
         zf.extractall(dest)
     app = next(dest.glob("Payload/*.app"))
+    require_signed(app, "Signed IPA")
+    watch = app / "Watch" / "PlungeTXWatch.app"
+    if not watch.is_dir():
+        raise SystemExit("IPA has no Apple Watch app at Watch/PlungeTXWatch.app.")
+    require_signed(watch, "Signed watch app")
+
+
+def require_signed(app, label):
     signed = subprocess.run(
         ["codesign", "-d", "--entitlements", ":-", str(app)],
         check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     if not healthkit_on(plistlib.loads(signed.stdout)):
-        raise SystemExit("Signed app is missing com.apple.developer.healthkit.")
-    print("Signed IPA contains com.apple.developer.healthkit.")
+        raise SystemExit(f"{label} is missing com.apple.developer.healthkit.")
+    print(f"{label} contains com.apple.developer.healthkit.")
     provision = app / "embedded.mobileprovision"
     if not provision.is_file():
-        raise SystemExit("IPA has no embedded.mobileprovision.")
+        raise SystemExit(f"{label} has no embedded.mobileprovision.")
     decoded = subprocess.check_output(["security", "cms", "-D", "-i", str(provision)])
     if not healthkit_on(plistlib.loads(decoded)):
-        raise SystemExit("Embedded profile is missing com.apple.developer.healthkit.")
-    print("Embedded profile contains com.apple.developer.healthkit.")
+        raise SystemExit(f"{label}: embedded profile is missing com.apple.developer.healthkit.")
+    print(f"{label}: embedded profile contains com.apple.developer.healthkit.")
 
 
 if __name__ == "__main__":

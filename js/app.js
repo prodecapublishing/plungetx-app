@@ -421,7 +421,7 @@ let hrState = 'off';
 let hrMessage = '';
 let hrPoll = 0;
 const HEART_HELP = 'Tap to allow heart rate access. If you said no before, turn it on in the Health app → your profile → Apps → PlungeTX.';
-const HR_HINT = 'Start a workout on your Apple Watch for live updates';
+const HR_HINT = 'Open PlungeTX on your Apple Watch for live heart rate';
 
 function secondsLeft() {
   if (!sess) return null;
@@ -2046,7 +2046,7 @@ function setupHeartSetting() {
   const hint = $('gHeartHint');
   const describe = () => {
     hint.textContent = S.g.heart
-      ? 'Shows the latest Apple Watch heart rate during plunge, sauna, and contrast. Samples can lag when no workout is running. ' + HEART_HELP
+      ? 'Shows live Apple Watch heart rate during plunge, sauna, and contrast. PlungeTX opens on your watch when a session starts. ' + HEART_HELP
       : HEART_HELP;
   };
   describe();

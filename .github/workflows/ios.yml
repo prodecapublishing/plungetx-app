@@ -37,7 +37,6 @@ jobs:
             -scheme App \
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
-            -sdk iphonesimulator \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             build
@@ -88,11 +87,11 @@ jobs:
           python3 scripts/asc-distribute.py
           PROFILE_NAME=$(cat "$RUNNER_TEMP/profile_name.txt")
           PROFILE_UUID=$(cat "$RUNNER_TEMP/profile_uuid.txt")
+          WATCH_PROFILE_UUID=$(cat "$RUNNER_TEMP/watch_profile_uuid.txt")
           xcodebuild archive \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Release \
-            -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
             "App:DEVELOPMENT_TEAM=S7AR9S7F9C" \
@@ -101,6 +100,12 @@ jobs:
             "App:PROVISIONING_PROFILE_SPECIFIER=$PROFILE_NAME" \
             "App:PROVISIONING_PROFILE=$PROFILE_UUID" \
             "App:CODE_SIGN_ENTITLEMENTS=App/App.entitlements" \
+            "PlungeTXWatch:DEVELOPMENT_TEAM=S7AR9S7F9C" \
+            "PlungeTXWatch:CODE_SIGN_STYLE=Manual" \
+            "PlungeTXWatch:CODE_SIGN_IDENTITY=Apple Distribution" \
+            "PlungeTXWatch:PROVISIONING_PROFILE_SPECIFIER=PlungeTXWatchAppStore" \
+            "PlungeTXWatch:PROVISIONING_PROFILE=$WATCH_PROFILE_UUID" \
+            "PlungeTXWatch:CODE_SIGN_ENTITLEMENTS=Watch/Watch.entitlements" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             MARKETING_VERSION=1.0
           xcodebuild \
