@@ -41,9 +41,10 @@ Team access was requested and approved on 12 Dec 2026.
 | Item | Value |
 | --- | --- |
 | Team key name | PlungeTX CI |
-| Role | App Manager |
-| Key ID | `AV8TM72L7U` |
+| Role | Admin |
+| Key ID | `Q35P64G6W5` |
 | Issuer ID | `c6dd6add-8a4a-494a-acea-ff462018ccf4` |
+| Previous key | `AV8TM72L7U` was App Manager. It could not cloud-sign. It is unused. |
 
 The `.p8` can be downloaded only once. It is **not** in this repo, not in git history, and not in a workflow log. The only copy is on Brad’s assistant computer. Brad should keep a backup in his password manager.
 
@@ -61,14 +62,14 @@ Adding a secret needs a repo admin, which is the **prodecapublishing** account.
 
 | Secret | What to paste |
 | --- | --- |
-| `ASC_KEY_ID` | `AV8TM72L7U` |
+| `ASC_KEY_ID` | `Q35P64G6W5` |
 | `ASC_ISSUER_ID` | `c6dd6add-8a4a-494a-acea-ff462018ccf4` |
 | `ASC_KEY_P8` | One line of base64 of the entire `.p8` file. Not the PEM text. |
 
 On the computer that has the `.p8`:
 
 ```bash
-base64 -i AuthKey_AV8TM72L7U.p8 | pbcopy
+base64 -i AuthKey_Q35P64G6W5.p8 | pbcopy
 ```
 
 Paste that clipboard into `ASC_KEY_P8`. It is one line of letters, numbers, `+`, `/`, and maybe `=` at the end. It must not contain `BEGIN PRIVATE KEY`. The workflow base64-decodes it back into the key before signing. The decoded file still starts with `-----BEGIN PRIVATE KEY-----`.
@@ -79,7 +80,7 @@ You do not need a Mac. GitHub Actions uses a macOS runner.
 
 1. Actions → **iOS** → Run workflow → branch `main`.
 2. **simulator** always builds an unsigned iOS Simulator app. It does not need the secrets. It also runs on every push to `main`. A green run means the Xcode project still compiles.
-3. **testflight** runs only from that manual start. `scripts/asc-distribute.py` uses the API key to make an Apple Distribution certificate and an App Store profile (no registered device), imports them into a temporary keychain, and the archive is signed manually with that profile. Automatic signing was asking for an iOS Development profile, which needs a device, and then cloud signing refused the App Manager key. The build number is the GitHub run number. `altool` uploads the ipa.
+3. **testflight** runs only from that manual start. The archive is unsigned, so Xcode does not ask for an iOS Development profile (that needs a registered device, and this team has none). Export uses method `app-store-connect`, automatic signing, `-allowProvisioningUpdates`, and the Admin API key. That creates the App Store profile. The build number is the GitHub run number. `altool` uploads the ipa. The earlier App Manager key (`AV8TM72L7U`) failed here with a cloud-signing permission error. The Admin key is `Q35P64G6W5`.
 4. Open [the app in App Store Connect](https://appstoreconnect.apple.com/apps/6846508018/distribution/info) → TestFlight. The app declares no non-exempt encryption, so export compliance should clear itself. Add yourself as an internal tester and install on a phone.
 5. When the build is good, submit it for App Review from the same record. Screenshots and the age-rating questionnaire have to be filled in there first. Listing text is in [app-store-listing.md](app-store-listing.md).
 
@@ -129,7 +130,7 @@ Done:
 
 Left:
 
-- [ ] Add `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` in the repo secrets (prodecapublishing account).
+- [x] Repo secrets `ASC_KEY_ID` (`Q35P64G6W5`, Admin), `ASC_ISSUER_ID`, and `ASC_KEY_P8` are set (12 Dec 2026). The `.p8` itself is not in the repo.
 - [ ] Run Actions → iOS → Run workflow and confirm the TestFlight upload.
 - [ ] Install that build on a phone and run a plunge, a sauna, and a contrast session, including heart rate with a watch and without one.
 - [ ] Add App Store screenshots (6.7-inch and 6.1-inch iPhone, and iPad if the binary supports it).
