@@ -2,7 +2,7 @@
 
 Read [docs/ios-release.md](docs/ios-release.md) before any iOS, signing, or App Store work. It is the source of truth for the Apple account, secrets, and ship steps. Store copy is in [docs/app-store-listing.md](docs/app-store-listing.md).
 
-PlungeTX is a phone coach for breathing, cold plunges, sauna, and contrast. This repo is the static web app plus a Capacitor iOS wrapper. The app is free. Bundle ID `com.plungetx.app`. Team ID `S7AR9S7F9C` (BLAMB INVESTMENTS LLC), hardcoded in the Xcode project. Do not add an `APPLE_TEAM_ID` secret.
+PlungeTX is a phone coach for breathing, cold plunges, sauna, and contrast. This repo is the static web app plus a Capacitor iOS wrapper and a SwiftUI Apple Watch companion (`ios/App/Watch/`, bundle `com.plungetx.app.watchkitapp`) that streams live heart rate to the timer. The app is free. Bundle ID `com.plungetx.app`. Team ID `S7AR9S7F9C` (BLAMB INVESTMENTS LLC), hardcoded in the Xcode project. Do not add an `APPLE_TEAM_ID` secret.
 
 ## Layout
 
@@ -29,7 +29,7 @@ Do not modify the signing, export, or entitlement-gate steps in `.github/workflo
 
 Never commit secrets, an `.p8`, or a `.p12`. API key material lives only in GitHub Actions secrets.
 
-Keep `NSHealthShareUsageDescription` and `NSHealthUpdateUsageDescription` in `ios/App/App/Info.plist`. Keep the HealthKit entitlement in `ios/App/App/App.entitlements` (`com.apple.developer.healthkit` true, and `healthkit.access` an empty array). The app reads heart rate and does not write workouts.
+Keep `NSHealthShareUsageDescription` and `NSHealthUpdateUsageDescription` in `ios/App/App/Info.plist`. Keep the HealthKit entitlement in `ios/App/App/App.entitlements` (`com.apple.developer.healthkit` true, and `healthkit.access` an empty array). The app reads heart rate; the watch companion saves each session as a workout. Keep `ios/App/Watch/Watch.entitlements` HealthKit-on as well.
 
 ## Audio
 

@@ -18,6 +18,8 @@ API = "https://api.appstoreconnect.apple.com"
 BUNDLE = "com.plungetx.app"
 TEAM = "S7AR9S7F9C"
 PROFILE_NAME = "PlungeTXAppStore"
+WATCH_BUNDLE = "com.plungetx.app.watchkitapp"
+WATCH_PROFILE = "PlungeTXWatchAppStore"
 HK = "com.apple.developer.healthkit"
 HK_ACCESS = "com.apple.developer.healthkit.access"
 
@@ -126,7 +128,7 @@ def decode_profile(path):
     return plistlib.loads(decoded)
 
 
-def drop_stale_profiles(token, bundle_uuid):
+def drop_stale_profiles(token, bundle_uuid, profile_name=PROFILE_NAME):
     """Always make a new App Store profile. Older ones predate HealthKit on the App ID."""
     status, profiles = api(
         token, "GET", "/v1/profiles?filter[profileType]=IOS_APP_STORE&include=bundleId&limit=50"
@@ -141,16 +143,16 @@ def drop_stale_profiles(token, bundle_uuid):
             if linked_status == 200 and linked:
                 bundle_id = (linked.get("data") or {}).get("id")
         name = (item.get("attributes") or {}).get("name") or ""
-        if bundle_id == bundle_uuid or name == PROFILE_NAME:
+        if bundle_id == bundle_uuid or name == profile_name:
             api(token, "DELETE", f"/v1/profiles/{item['id']}")
             print(f"Removed previous App Store profile {item['id']}.")
 
 
-def install_profile(token, bundle_uuid, cert_id, work):
+def install_profile(token, bundle_uuid, cert_id, work, profile_name=PROFILE_NAME, filename="profile.mobileprovision"):
     status, profile = api(token, "POST", "/v1/profiles", {
         "data": {
             "type": "profiles",
-            "attributes": {"name": PROFILE_NAME, "profileType": "IOS_APP_STORE"},
+            "attributes": {"name": profile_name, "profileType": "IOS_APP_STORE"},
             "relationships": {
                 "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
                 "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
@@ -160,7 +162,7 @@ def install_profile(token, bundle_uuid, cert_id, work):
     if status not in (200, 201) or not profile:
         raise SystemExit(f"Could not create an App Store profile (HTTP {status}).")
     profile_id = profile["data"]["id"]
-    raw_profile = work / "profile.mobileprovision"
+    raw_profile = work / filename
     raw_profile.write_bytes(base64.b64decode(profile["data"]["attributes"]["profileContent"]))
     parsed = decode_profile(raw_profile)
     if describe_profile(parsed):
@@ -176,7 +178,7 @@ def install_profile(token, bundle_uuid, cert_id, work):
     status, profile = api(token, "POST", "/v1/profiles", {
         "data": {
             "type": "profiles",
-            "attributes": {"name": PROFILE_NAME, "profileType": "IOS_APP_STORE"},
+            "attributes": {"name": profile_name, "profileType": "IOS_APP_STORE"},
             "relationships": {
                 "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
                 "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
@@ -191,6 +193,44 @@ def install_profile(token, bundle_uuid, cert_id, work):
     if not describe_profile(parsed):
         raise SystemExit("Fresh App Store profile is missing com.apple.developer.healthkit.")
     return profile_id, raw_profile, parsed
+
+
+def ensure_bundle(token, identifier, name):
+    """Find the App ID, registering it with HealthKit if it does not exist yet."""
+    status, bundles = api(token, "GET", f"/v1/bundleIds?filter[identifier]={identifier}&limit=5")
+    if status != 200 or bundles is None:
+        raise SystemExit(f"Could not look up bundle id {identifier} (HTTP {status}).")
+    match = [b for b in bundles.get("data") or [] if (b.get("attributes") or {}).get("identifier") == identifier]
+    if match:
+        return match[0]["id"]
+    status, created = api(token, "POST", "/v1/bundleIds", {
+        "data": {
+            "type": "bundleIds",
+            "attributes": {"identifier": identifier, "name": name, "platform": "IOS"},
+        }
+    })
+    if status not in (200, 201) or not created:
+        raise SystemExit(f"Could not register bundle id {identifier} (HTTP {status}).")
+    bundle_uuid = created["data"]["id"]
+    api(token, "POST", "/v1/bundleIdCapabilities", {
+        "data": {
+            "type": "bundleIdCapabilities",
+            "attributes": {"capabilityType": "HEALTHKIT"},
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}}},
+        }
+    })
+    print(f"Registered bundle id {identifier} with HealthKit.")
+    return bundle_uuid
+
+
+def install_into_xcode(raw_profile, profile_uuid):
+    profile_bytes = raw_profile.read_bytes()
+    for folder in (
+        Path.home() / "Library/MobileDevice/Provisioning Profiles",
+        Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles",
+    ):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{profile_uuid}.mobileprovision").write_bytes(profile_bytes)
 
 
 def prepare():
@@ -229,15 +269,21 @@ def prepare():
     profile_uuid = parsed.get("UUID") or ""
     if not profile_uuid:
         raise SystemExit("App Store profile has no UUID.")
-    profile_bytes = raw_profile.read_bytes()
-    for folder in (
-        Path.home() / "Library/MobileDevice/Provisioning Profiles",
-        Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles",
-    ):
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{profile_uuid}.mobileprovision").write_bytes(profile_bytes)
+    install_into_xcode(raw_profile, profile_uuid)
     Path(os.environ["RUNNER_TEMP"], "profile_uuid.txt").write_text(profile_uuid)
     print("Installed fresh App Store profile PlungeTXAppStore.")
+
+    watch_uuid = ensure_bundle(token, WATCH_BUNDLE, "PlungeTX Watch")
+    drop_stale_profiles(token, watch_uuid, WATCH_PROFILE)
+    _watch_id, watch_raw, watch_parsed = install_profile(
+        token, watch_uuid, cert_id, work, WATCH_PROFILE, "watch.mobileprovision"
+    )
+    watch_profile_uuid = watch_parsed.get("UUID") or ""
+    if not watch_profile_uuid:
+        raise SystemExit("Watch App Store profile has no UUID.")
+    install_into_xcode(watch_raw, watch_profile_uuid)
+    Path(os.environ["RUNNER_TEMP"], "watch_profile_uuid.txt").write_text(watch_profile_uuid)
+    print("Installed fresh App Store profile PlungeTXWatchAppStore.")
 
     password = base64.b64encode(os.urandom(24)).decode()
     print(f"::add-mask::{password}")
@@ -274,7 +320,10 @@ def prepare():
   <key>teamID</key><string>S7AR9S7F9C</string>
   <key>signingCertificate</key><string>Apple Distribution</string>
   <key>provisioningProfiles</key>
-  <dict><key>com.plungetx.app</key><string>PlungeTXAppStore</string></dict>
+  <dict>
+    <key>com.plungetx.app</key><string>PlungeTXAppStore</string>
+    <key>com.plungetx.app.watchkitapp</key><string>PlungeTXWatchAppStore</string>
+  </dict>
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>

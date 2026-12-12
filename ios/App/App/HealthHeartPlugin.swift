@@ -13,13 +13,57 @@ public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "query", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "latest", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "latest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "watchStart", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "watchStop", returnType: CAPPluginReturnPromise)
     ]
 
     private let store = HKHealthStore()
     private let hrType = HKQuantityType.quantityType(forIdentifier: .heartRate)!
     private let bpmUnit = HKUnit.count().unitDivided(by: .minute())
     private var liveQuery: HKAnchoredObjectQuery?
+    /// MirrorReceiver on iOS 17+, nil otherwise.
+    private var mirror: AnyObject?
+
+    override public func load() {
+        if #available(iOS 17.0, *) {
+            let receiver = MirrorReceiver { [weak self] row in
+                DispatchQueue.main.async { self?.notifyListeners("sample", data: row) }
+            }
+            mirror = receiver
+            // The watch workout mirrors itself here; each reading arrives as data.
+            store.workoutSessionMirroringStartHandler = { session in
+                receiver.attach(session)
+            }
+        }
+    }
+
+    /// Opens PlungeTX on the paired Apple Watch and starts its workout, so the
+    /// watch measures heart rate every few seconds and streams it here.
+    @objc func watchStart(_ call: CAPPluginCall) {
+        guard #available(iOS 17.0, *), HKHealthStore.isHealthDataAvailable() else {
+            call.resolve(["started": false, "reason": "unsupported"])
+            return
+        }
+        let config = HKWorkoutConfiguration()
+        config.activityType = .other
+        config.locationType = .indoor
+        store.startWatchApp(toHandle: config) { success, error in
+            if success {
+                call.resolve(["started": true])
+            } else {
+                call.resolve(["started": false, "reason": "error", "message": error?.localizedDescription ?? "Could not reach the Apple Watch."])
+            }
+        }
+    }
+
+    /// Ends the watch workout when the iPhone session ends.
+    @objc func watchStop(_ call: CAPPluginCall) {
+        if #available(iOS 17.0, *), let receiver = mirror as? MirrorReceiver {
+            receiver.end()
+        }
+        call.resolve()
+    }
 
     @objc func requestAuthorization(_ call: CAPPluginCall) {
         // The system sheet only appears if this runs on the main thread.
@@ -35,7 +79,9 @@ public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
                 ])
                 return
             }
-            self.store.requestAuthorization(toShare: [], read: [self.hrType]) { success, error in
+            // Workouts are shared so the Apple Watch session can be mirrored
+            // here and saved as a workout for the Activity rings.
+            self.store.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [self.hrType]) { success, error in
                 if let error = error {
                     call.resolve([
                         "granted": false,
@@ -183,6 +229,51 @@ public class AudioMixPlugin: CAPPlugin, CAPBridgedPlugin {
             call.resolve()
         }
     }
+}
+
+/// Receives the Apple Watch workout mirrored to this iPhone and turns each
+/// heart-rate message into a sample for the timer screen.
+@available(iOS 17.0, *)
+final class MirrorReceiver: NSObject, HKWorkoutSessionDelegate {
+    private let onSample: ([String: Any]) -> Void
+    private var session: HKWorkoutSession?
+
+    init(onSample: @escaping ([String: Any]) -> Void) {
+        self.onSample = onSample
+    }
+
+    func attach(_ session: HKWorkoutSession) {
+        self.session = session
+        session.delegate = self
+    }
+
+    func end() {
+        guard let session else { return }
+        let data = Data("end".utf8)
+        session.sendToRemoteWorkoutSession(data: data) { _, _ in }
+        self.session = nil
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState, from fromState: HKWorkoutSessionState, date: Date) {
+        if toState == .ended || toState == .stopped {
+            if session === workoutSession { session = nil }
+        }
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
+        if session === workoutSession { session = nil }
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {
+        for item in data {
+            guard let json = try? JSONSerialization.jsonObject(with: item) as? [String: Any],
+                  let bpm = (json["bpm"] as? NSNumber)?.intValue,
+                  let t = (json["t"] as? NSNumber)?.doubleValue else { continue }
+            onSample(["bpm": bpm, "t": t, "source": "watch"])
+        }
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession, didDisconnectFromRemoteDeviceWithError error: Error?) {}
 }
 
 /// Saves the share card to Photos. A web view ignores <a download>, so the

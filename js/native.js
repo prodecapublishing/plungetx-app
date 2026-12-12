@@ -93,6 +93,9 @@ export async function startHeart(startMs, onSample) {
       if (data && data.bpm) onSample({ t: Number(data.t), bpm: Math.round(Number(data.bpm)) });
     });
     await h.start({ start: startMs });
+    // Opens PlungeTX on a paired Apple Watch (iOS 17+). Its workout streams a
+    // reading every few seconds through the same 'sample' listener.
+    if (h.watchStart) h.watchStart().catch(() => {});
     return true;
   } catch (e) {
     return false;
@@ -106,6 +109,7 @@ export async function stopHeart() {
   heartListen = null;
   const h = plugin('HealthHeart');
   if (!h) return;
+  if (h.watchStop) { try { await h.watchStop(); } catch (e) {} }
   try { await h.stop(); } catch (e) {}
 }
 
