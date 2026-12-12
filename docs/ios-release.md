@@ -133,8 +133,8 @@ Done:
 Left:
 
 - [x] Repo secrets `ASC_KEY_ID` (`Q35P64G6W5`, Admin), `ASC_ISSUER_ID`, and `ASC_KEY_P8` are set (12 Dec 2026). The `.p8` itself is not in the repo.
-- [x] TestFlight upload succeeded on 12 Dec 2026. Build number 12. Run: https://github.com/prodecapublishing/plungetx-app/actions/runs/49016003904
-- [ ] Install that build on a phone and run a plunge, a sauna, and a contrast session, including heart rate with a watch and without one.
+- [x] TestFlight upload succeeded on 12 Dec 2026. Build number 23. Run: https://github.com/prodecapublishing/plungetx-app/actions/runs/49026259480 . The job printed `Signed IPA contains com.apple.developer.healthkit` and `UPLOAD SUCCEEDED`. Build 12 uploaded earlier and then failed processing. Builds 15 and 17 installed without the HealthKit entitlement.
+- [ ] Install build 23 (or the next one) on a phone and run a plunge, a sauna, and a contrast session. Check heart rate with a watch and without one, the three heat tracks, and My own music with Spotify or Apple Music already playing.
 - [ ] Add App Store screenshots (6.7-inch and 6.1-inch iPhone, and iPad if the binary supports it).
 - [ ] Finish the age-rating questionnaire as 12+ and submit for review.
 - [ ] If the app will be sold in the EU, complete trader status in App Store Connect. A free app distributed in the EU still needs it.
