@@ -18,24 +18,38 @@ public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
     private var liveQuery: HKAnchoredObjectQuery?
 
     @objc func requestAuthorization(_ call: CAPPluginCall) {
-        guard HKHealthStore.isHealthDataAvailable() else {
-            call.resolve(["granted": false, "reason": "unavailable"])
-            return
-        }
-        store.requestAuthorization(toShare: [], read: [hrType]) { [weak self] success, error in
-            guard let self = self else { return }
-            if !success || error != nil {
-                call.resolve(["granted": false, "reason": "denied"])
+        // The system sheet only appears if this runs on the main thread.
+        // Read access is not reported by authorizationStatus or by a follow-up
+        // query (those come back notDetermined or sharingDenied either way),
+        // so a completed request with no error is success.
+        DispatchQueue.main.async {
+            guard HKHealthStore.isHealthDataAvailable() else {
+                call.resolve([
+                    "granted": false,
+                    "reason": "unavailable",
+                    "message": "Health data is not available on this iPhone."
+                ])
                 return
             }
-            let probe = HKSampleQuery(sampleType: self.hrType, predicate: nil, limit: 1, sortDescriptors: nil) { _, _, probeError in
-                if let hk = probeError as? HKError, hk.code == .errorAuthorizationDenied || hk.code == .errorAuthorizationNotDetermined {
-                    call.resolve(["granted": false, "reason": "denied"])
+            self.store.requestAuthorization(toShare: [], read: [self.hrType]) { success, error in
+                if let error = error {
+                    call.resolve([
+                        "granted": false,
+                        "reason": "error",
+                        "message": error.localizedDescription
+                    ])
+                    return
+                }
+                if !success {
+                    call.resolve([
+                        "granted": false,
+                        "reason": "error",
+                        "message": "Health authorization did not complete."
+                    ])
                     return
                 }
                 call.resolve(["granted": true])
             }
-            self.store.execute(probe)
         }
     }
 

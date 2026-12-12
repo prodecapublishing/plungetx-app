@@ -401,6 +401,8 @@ function endSession() {
 let hrSamples = [];
 let hrLast = null;
 let hrState = 'off';
+let hrMessage = '';
+const HEART_HELP = 'Tap to allow heart rate access. If you said no before, turn it on in the Health app → your profile → Apps → PlungeTX.';
 
 function secondsLeft() {
   if (!sess) return null;
@@ -458,7 +460,7 @@ function paintHr() {
   }
   el.hidden = false;
   if (hrState === 'denied') {
-    el.textContent = 'Heart rate is off. Allow PlungeTX in the Health app to turn it on.';
+    el.textContent = (hrMessage ? hrMessage + ' ' : '') + HEART_HELP;
     return;
   }
   if (!hrLast) {
@@ -472,11 +474,13 @@ async function beginHeart() {
   hrSamples = [];
   hrLast = null;
   hrState = 'off';
+  hrMessage = '';
   paintHr();
   if (!sess || sess.type === 'breath' || !isNative() || !S.g.heart) return;
   const auth = await requestHeart();
   if (!auth || !auth.granted) {
     hrState = 'denied';
+    hrMessage = (auth && auth.message) || '';
     paintHr();
     return;
   }
@@ -1944,8 +1948,8 @@ function setupHeartSetting() {
   const hint = $('gHeartHint');
   const describe = () => {
     hint.textContent = S.g.heart
-      ? 'Shows the latest Apple Watch heart rate during plunge, sauna, and contrast. Samples can lag when no workout is running.'
-      : 'Off. Those sessions stay on the timer only.';
+      ? 'Shows the latest Apple Watch heart rate during plunge, sauna, and contrast. Samples can lag when no workout is running. ' + HEART_HELP
+      : HEART_HELP;
   };
   describe();
   box.onchange = async () => {
@@ -1960,7 +1964,7 @@ function setupHeartSetting() {
       box.checked = false;
       S.g.heart = false;
       store.set('settings', S);
-      hint.textContent = 'Heart rate stays off until you allow PlungeTX in Settings → Health → PlungeTX.';
+      hint.textContent = ((auth && auth.message) ? auth.message + ' ' : '') + HEART_HELP;
       return;
     }
     S.g.heart = true;

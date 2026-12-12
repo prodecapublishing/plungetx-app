@@ -73,9 +73,13 @@ export function setStatusBar(darkBackground) {
 
 export async function requestHeart() {
   const h = plugin('HealthHeart');
-  if (!h) return { granted: false, reason: 'unavailable' };
+  if (!h || !h.requestAuthorization) {
+    return { granted: false, reason: 'unavailable', message: 'The heart-rate plugin is not available in this build.' };
+  }
   try { return await h.requestAuthorization(); }
-  catch (e) { return { granted: false, reason: 'denied' }; }
+  catch (e) {
+    return { granted: false, reason: 'error', message: (e && e.message) ? e.message : 'Health authorization failed.' };
+  }
 }
 
 let heartListen = null;
