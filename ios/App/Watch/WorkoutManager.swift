@@ -5,7 +5,7 @@ import WatchKit
 /// Runs the watch workout that makes Apple Watch measure heart rate every few
 /// seconds, and mirrors it to the iPhone so the timer screen shows it live.
 ///
-/// The iPhone starts this with HKHealthStore.startWatchApp(toHandle:) when a
+/// The iPhone starts this with HKHealthStore.startWatchApp(with:) when a
 /// plunge, sauna, or contrast session begins, and ends it from the mirrored
 /// session when the iPhone session ends. The workout can also be started and
 /// ended on the watch itself.
