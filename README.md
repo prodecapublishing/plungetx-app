@@ -72,7 +72,7 @@ After the first online load, the service worker keeps the app shell, the fonts, 
 
 ## iPhone app
 
-The same site ships as a native app from `ios/`, wrapped with Capacitor so the JavaScript stays as it is. Voices and music are copied into the app bundle. The service worker is not used inside that shell. Heart rate is an iPhone-only switch that reads Apple Health. How to put a build on TestFlight is in `docs/ios-release.md`. The store listing is in `docs/app-store-listing.md`.
+The same site ships as a native app from `ios/`. **[docs/ios-release.md](docs/ios-release.md) is the source of truth** for the Apple account, the App Store Connect app, the API key, the secrets, and how to ship a TestFlight build. Store copy is in [docs/app-store-listing.md](docs/app-store-listing.md).
 
 ## Deploy
 
@@ -81,7 +81,7 @@ Relative URLs are used throughout (`css/app.css`, `js/app.js`, `audio/...`, mani
 Two publishes are intended:
 
 - **https://plungetx.com/app/** — the files in this repo, copied into the `app/` folder of [PlungeTX](https://github.com/prodecapublishing/PlungeTX). The marketing site and its `CNAME` stay put. History stays on `plungetx.com` under the existing `ptx_*` keys.
-- **https://prodecapublishing.github.io/plungetx-app/** — GitHub Pages for this repo. `.github/workflows/pages.yml` publishes the repository root when `main` changes. In the repo settings, Pages must use **GitHub Actions** as the source. Do not add a `CNAME` here. `plungetx.com` belongs to the PlungeTX repository.
+- **https://prodecapublishing.github.io/plungetx-app/** — GitHub Pages for this repo. `.github/workflows/pages.yml` publishes the web app only (not `ios/`) when `main` changes. In the repo settings, Pages must use **GitHub Actions** as the source. Do not add a `CNAME` here. `plungetx.com` belongs to the PlungeTX repository.
 
 ### Pointing plungetx.com/app at this app
 

@@ -1,69 +1,137 @@
-# iOS release checklist
+# PlungeTX iOS
 
-PlungeTX’s iOS app is the website wrapped with Capacitor, plus HealthKit, a lock-screen timer notification, background audio, haptics, and a keep-awake screen. Builds run in GitHub Actions on a Mac runner. You do not need a Mac to ship a build.
+This file is the record of the iOS app: the Apple account, the App Store Connect app, how a build is signed, and how the shell relates to the website. The private key is not in this repo.
 
-The website at plungetx.com/app and the GitHub Pages copy are unchanged by the shell. The service worker is not registered inside the app, because the voices and music are already in the bundle.
+Store listing copy (description, keywords, review notes) lives in [app-store-listing.md](app-store-listing.md).
 
-## 1. App Store Connect API key
-
-1. Sign in at [App Store Connect](https://appstoreconnect.apple.com/) with the Apple Developer account (approved 10 Dec 2026).
-2. Users and Access → Integrations → App Store Connect API.
-3. Generate a key with the **Admin** role (or App Manager, if that role can manage certificates and uploads). Download the `AuthKey_XXXXXXXXXX.p8` file once. Apple will not show it again.
-4. Note the **Key ID** (10 characters) and the **Issuer ID** (a UUID at the top of the Keys page).
-
-## 2. What is already registered
-
-These are hardcoded in the Xcode project. They are not secrets.
+## Apple account
 
 | Item | Value |
 | --- | --- |
 | Team | BLAMB INVESTMENTS LLC |
 | Team ID | `S7AR9S7F9C` |
-| Bundle ID | `com.plungetx.app` (explicit App ID, HealthKit on) |
-| App Store Connect name | PlungeTX: Plunge & Sauna Timer |
+| Company Name on the app | BLAMB INVESTMENTS LLC |
+| Apple Developer Program | Approved 10 Dec 2026 |
+
+Team ID and bundle ID are hardcoded in `ios/App/App.xcodeproj` (`DEVELOPMENT_TEAM`, `PRODUCT_BUNDLE_IDENTIFIER`). They are not secrets. Do not add an `APPLE_TEAM_ID` GitHub secret.
+
+## App ID
+
+| Item | Value |
+| --- | --- |
+| Bundle ID | `com.plungetx.app` |
+| Type | Explicit |
+| HealthKit | Enabled (read heart rate; the app does not write workouts) |
+| Registered | 12 Dec 2026 |
+
+## App Store Connect app
+
+| Item | Value |
+| --- | --- |
+| Name | PlungeTX: Plunge & Sauna Timer |
 | Apple ID | `6846508018` |
 | SKU | `plungetx-ios` |
+| Primary language | English (U.S.) |
+| Record | https://appstoreconnect.apple.com/apps/6846508018/distribution/info |
 
-## 3. GitHub secrets
+## App Store Connect API
 
-Repo **prodecapublishing/plungetx-app** → Settings → Secrets and variables → Actions → New repository secret. Three secrets. Names must match. Do not add `APPLE_TEAM_ID`.
+Team access was requested and approved on 12 Dec 2026.
+
+| Item | Value |
+| --- | --- |
+| Team key name | PlungeTX CI |
+| Role | App Manager |
+| Key ID | `AV8TM72L7U` |
+| Issuer ID | `c6dd6add-8a4a-494a-acea-ff462018ccf4` |
+
+The `.p8` can be downloaded only once. It is **not** in this repo, not in git history, and not in a workflow log. The only copy is on Brad’s assistant computer. Brad should keep a backup in his password manager.
+
+If that file is lost: App Store Connect → Users and Access → Integrations → revoke **PlungeTX CI**, create a new key, and replace the three repo secrets below. The Key ID will change. The Issuer ID usually stays the same.
+
+## Repo secrets
+
+Repository: [prodecapublishing/plungetx-app](https://github.com/prodecapublishing/plungetx-app).
+
+Adding a secret needs a repo admin, which is the **prodecapublishing** account.
+
+1. Open the repo on GitHub.
+2. Settings → Secrets and variables → Actions.
+3. New repository secret. Create these three. Names must match.
 
 | Secret | What to paste |
 | --- | --- |
-| `ASC_KEY_ID` | The Key ID, 10 characters, from the API key page. |
-| `ASC_ISSUER_ID` | The Issuer ID, the UUID at the top of that page. |
-| `ASC_KEY_P8` | The `.p8` file as **one line of base64**. Not the PEM text. |
+| `ASC_KEY_ID` | `AV8TM72L7U` |
+| `ASC_ISSUER_ID` | `c6dd6add-8a4a-494a-acea-ff462018ccf4` |
+| `ASC_KEY_P8` | One line of base64 of the entire `.p8` file. Not the PEM text. |
 
-`ASC_KEY_P8` is base64 of the whole file, including the `-----BEGIN PRIVATE KEY-----` and `-----END PRIVATE KEY-----` lines. On a Mac, after you download `AuthKey_XXXXXXXXXX.p8`:
+On the computer that has the `.p8`:
 
 ```bash
-base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy
+base64 -i AuthKey_AV8TM72L7U.p8 | pbcopy
 ```
 
-Paste that clipboard into the secret. It is one long line of letters, numbers, `+`, `/`, and maybe `=` at the end. It must not contain `BEGIN PRIVATE KEY`. The workflow base64-decodes it back into the `.p8` before signing.
+Paste that clipboard into `ASC_KEY_P8`. It is one line of letters, numbers, `+`, `/`, and maybe `=` at the end. It must not contain `BEGIN PRIVATE KEY`. The workflow base64-decodes it back into the key before signing. The decoded file still starts with `-----BEGIN PRIVATE KEY-----`.
 
-## 5. Ship a TestFlight build
+## How to ship a build
 
-Actions → **iOS** → Run workflow. Leave the default branch as `main`.
+You do not need a Mac. GitHub Actions uses a macOS runner.
 
-Two jobs run:
+1. Actions → **iOS** → Run workflow → branch `main`.
+2. **simulator** always builds an unsigned iOS Simulator app. It does not need the secrets. It also runs on every push to `main`. A green run means the Xcode project still compiles.
+3. **testflight** runs only from that manual start. It signs with automatic signing for team `S7AR9S7F9C`, sets the build number from the GitHub run number, and uploads to TestFlight.
+4. Open [the app in App Store Connect](https://appstoreconnect.apple.com/apps/6846508018/distribution/info) → TestFlight. The app declares no non-exempt encryption, so export compliance should clear itself. Add yourself as an internal tester and install on a phone.
+5. When the build is good, submit it for App Review from the same record. Screenshots and the age-rating questionnaire have to be filled in there first. Listing text is in [app-store-listing.md](app-store-listing.md).
 
-- **simulator** builds an unsigned iOS Simulator app. It does not need the secrets. It is the compile check, and it also runs on every push to `main`.
-- **testflight** runs only when you start the workflow by hand. It signs with the API key, uses automatic signing, increments the build number from the GitHub run number, and uploads to TestFlight.
+## Architecture
 
-The App ID, HealthKit, and the App Store Connect record are already in place, so the first signed build only needs the three secrets above. You do not need a Mac for that run.
+The iPhone app is a Capacitor shell around this repo’s static site. `scripts/stage-www.mjs` copies the site into `www/`, and `npx cap sync ios` copies that into the Xcode app. Voices, music, fonts, and icons are in the bundle, so a session works with no network. The service worker is not registered inside the shell (`js/native.js` checks for Capacitor). On the website it still is, and the cache name is `plungetx-app-v5`.
 
-After the upload, App Store Connect → TestFlight. The first build waits on export compliance. The app sets “no non-exempt encryption,” so that question should clear itself. Add yourself as an internal tester.
+GitHub Pages (`.github/workflows/pages.yml`) publishes only the web app: HTML, CSS, JS, audio, fonts, icons, the service worker, and `privacy/`. It does not upload `ios/`, `node_modules`, docs, or the Capacitor config. The first uploads that included `ios/` failed because `ios/App/CapApp-SPM/symlinks/capacitor-ios` points at `node_modules/@capacitor/ios`, which is not in a Pages checkout. `tar` then exited with “File removed before we read it,” and github.io stayed on the previous build until the staging step landed.
 
-## 6. What the phone build does that the website does not
+https://plungetx.com/app/ is the same web files copied into `app/` in [prodecapublishing/PlungeTX](https://github.com/prodecapublishing/PlungeTX). The marketing site and `CNAME` stay in that repo. The heart-rate switch is in the HTML with the `hidden` attribute, and the script shows it only when Capacitor reports a native app. In a browser, Settings says heart rate is available in the iPhone app.
 
-- Settings shows **Show heart rate (Apple Health)**. Turning it on asks to read heart rate. If you deny it, the switch stays off and the session still runs.
-- During a plunge, sauna, or contrast session the timer shows the latest beats per minute and how long ago that sample was. Apple Watch writes those samples to Health. Without a workout running on the watch they often arrive late, or not at all if there is no watch.
-- The summary after the session, and the same screen from History, shows duration. When samples exist it also shows average, max, min, and a trend. Contrast paints hot and cold bands on that trend.
-- A local notification fires when the timer ends in the background.
-- Coach audio keeps the playback audio session so it can continue with the screen locked.
-- The screen stays awake during a session, and phase changes use haptics.
+## Features
 
-Breathing sessions do not read heart rate.
+**Heart rate.** Settings → Show heart rate (Apple Health), iPhone only. Turning it on asks for HealthKit read permission. A denial leaves the switch off and the session still runs. During a plunge, sauna, or contrast session the timer shows the latest BPM and how many seconds ago that sample was. Samples come from an anchored HealthKit query of what Apple Watch has already written to Health. They can lag, or never arrive, when no workout is running on the watch. After the session, and from each row in History, the summary shows duration. With at least two samples it also shows average, max, min, and a BPM trend. Contrast paints orange heat bands and teal cold bands. Breathing does not read heart rate. Nothing is written back to Health.
 
-True beat-by-beat heart rate, the kind a workout shows, needs a watchOS companion that starts an `HKWorkoutSession`. That is a second app target, a watch UI, and WatchConnectivity so the phone can start and stop the workout. It is a few hundred lines of Swift, not a change to this web app. It is not in this build. Without it, the iPhone can only show samples Health already has, and those can lag.
+**Guideline 4.2.** Besides HealthKit, the shell has a local notification when a plunge, sauna, or contrast timer ends in the background, a playback audio session so coach audio can continue with the screen locked, haptics on phase changes and the finish, the screen kept awake during a session, and an app icon and splash from the PlungeTX mark. The web view extends under the status bar so the existing safe-area padding covers the Dynamic Island.
+
+**watchOS.** Beat-by-beat heart rate needs a companion that starts an `HKWorkoutSession`. That is a second app target, a small watch screen, and WatchConnectivity so the phone can start and stop the workout. A few hundred lines of Swift. It is not in this build. Without it, the iPhone can only show samples Health already has.
+
+## Listing decisions
+
+| Field | Decision |
+| --- | --- |
+| Name | PlungeTX: Plunge & Sauna Timer (30 characters) |
+| Subtitle | Guided plunge, sauna & breath (29 characters) |
+| Category | Health & Fitness |
+| Price | Free |
+| Age rating | 12+ |
+| Privacy policy | https://plungetx.com/app/privacy/ |
+
+12+ is for infrequent mild profanity. Savage mode is off unless someone turns it on. It uses harsh coaching and the words “damn” and “hell.” It does not use slurs or sexual content. The selector says “Brutal language. Not for kids.” Do not mark the app 4+.
+
+The same privacy page is also at https://prodecapublishing.github.io/plungetx-app/privacy/ . It says PlungeTX collects nothing: no account, no ads, history and heart rate stay on the device.
+
+## Status
+
+Done:
+
+- [x] Apple Developer Program approved (10 Dec 2026).
+- [x] App ID `com.plungetx.app` registered, explicit, HealthKit on (12 Dec 2026).
+- [x] App Store Connect app created, Apple ID `6846508018` (12 Dec 2026).
+- [x] API team access approved; team key PlungeTX CI created (12 Dec 2026). The `.p8` is only on the assistant computer.
+- [x] Capacitor shell, bundled audio, native notification, background audio, haptics, keep-awake, icon, splash (12 Dec 2026).
+- [x] HealthKit heart rate on the timer and on the session summary, stored with History (12 Dec 2026).
+- [x] Unsigned simulator build passed on GitHub Actions (12 Dec 2026).
+- [x] Pages publishes only the web app. github.io and plungetx.com/app both serve the web-safe heart-rate hint (12 Dec 2026).
+
+Left:
+
+- [ ] Add `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` in the repo secrets (prodecapublishing account).
+- [ ] Run Actions → iOS → Run workflow and confirm the TestFlight upload.
+- [ ] Install that build on a phone and run a plunge, a sauna, and a contrast session, including heart rate with a watch and without one.
+- [ ] Add App Store screenshots (6.7-inch and 6.1-inch iPhone, and iPad if the binary supports it).
+- [ ] Finish the age-rating questionnaire as 12+ and submit for review.
+- [ ] If the app will be sold in the EU, complete trader status in App Store Connect. A free app distributed in the EU still needs it.
