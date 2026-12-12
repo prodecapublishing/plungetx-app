@@ -131,7 +131,7 @@ Done:
 Left:
 
 - [x] Repo secrets `ASC_KEY_ID` (`Q35P64G6W5`, Admin), `ASC_ISSUER_ID`, and `ASC_KEY_P8` are set (12 Dec 2026). The `.p8` itself is not in the repo.
-- [ ] Run Actions → iOS → Run workflow and confirm the TestFlight upload.
+- [x] TestFlight upload succeeded on 12 Dec 2026. Build number 12. Run: https://github.com/prodecapublishing/plungetx-app/actions/runs/49016003904
 - [ ] Install that build on a phone and run a plunge, a sauna, and a contrast session, including heart rate with a watch and without one.
 - [ ] Add App Store screenshots (6.7-inch and 6.1-inch iPhone, and iPad if the binary supports it).
 - [ ] Finish the age-rating questionnaire as 12+ and submit for review.
