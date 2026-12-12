@@ -477,7 +477,7 @@ function stopHrPoll() {
 function startHrPoll() {
   stopHrPoll();
   if (!sess || sess.over || sess.paused) return;
-  hrPoll = setInterval(pollHr, 20000);
+  hrPoll = setInterval(pollHr, 5000);
 }
 function takeHr(sample, record) {
   if (!sess || sess.over || !sample) return;
@@ -502,26 +502,44 @@ async function pollHr() {
   if (!sess || sess.over || sess.paused || sess.type === 'breath' || !isNative() || !S.g.heart) return;
   takeHr(await latestHeart(), true);
 }
+const HR_LIVE_MS = 60000;
+let hrDom = null;
+function hrAge(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 5) return 'just now';
+  if (sec < 60) return sec + 's ago';
+  return Math.round(sec / 60) + ' min ago';
+}
 function paintHr() {
   const el = $('baHr');
   if (!el) return;
   if (!sess || sess.over || sess.type === 'breath' || !isNative() || !S.g.heart) {
     el.hidden = true;
     el.textContent = '';
+    hrDom = null;
     return;
   }
   el.hidden = false;
-  if (hrState === 'denied' && !hrLast) {
-    el.textContent = (hrMessage ? hrMessage + ' ' : '') + HEART_HELP;
-    return;
-  }
   if (!hrLast) {
-    el.textContent = HR_HINT;
+    hrDom = null;
+    el.className = 'hrlive msg';
+    el.textContent = hrState === 'denied' ? (hrMessage ? hrMessage + ' ' : '') + HEART_HELP : HR_HINT;
     return;
   }
-  const ago = Math.max(0, Date.now() - hrLast.t);
-  const age = ago < 45000 ? 'just now' : Math.round(ago / 60000) + ' min ago';
-  el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9z"/></svg><b>' + hrLast.bpm + ' bpm</b> <small>' + age + '</small>';
+  if (!hrDom || !el.contains(hrDom.bpm)) {
+    el.innerHTML = '<span class="hrrow"><svg class="hrbeat" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9z"/></svg><b></b><span class="hrunit">bpm</span></span><small></small>';
+    hrDom = { bpm: el.querySelector('b'), age: el.querySelector('small'), beat: el.querySelector('.hrbeat') };
+  }
+  const ago = Date.now() - hrLast.t;
+  const live = ago < HR_LIVE_MS;
+  el.className = 'hrlive' + (live ? ' live' : ' stale');
+  const bpm = String(hrLast.bpm);
+  if (hrDom.bpm.textContent !== bpm) {
+    hrDom.bpm.textContent = bpm;
+    hrDom.beat.style.animationDuration = (60 / Math.max(30, hrLast.bpm)).toFixed(2) + 's';
+  }
+  const age = live ? hrAge(ago) : hrAge(ago) + ' · ' + HR_HINT;
+  if (hrDom.age.textContent !== age) hrDom.age.textContent = age;
 }
 async function beginHeart() {
   hrSamples = [];
