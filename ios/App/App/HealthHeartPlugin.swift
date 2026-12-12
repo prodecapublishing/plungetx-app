@@ -314,10 +314,96 @@ public class PhotoSavePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+/// Talks to a MOCREO hub's web portal on the home network so the timer can
+/// show the sauna and plunge temperatures. Only private-network addresses are
+/// allowed, the portal's login cookie lives in memory for this app session,
+/// and HTTP Basic auth is answered with the saved portal password.
+@objc(MocreoHubPlugin)
+public class MocreoHubPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
+    public let identifier = "MocreoHubPlugin"
+    public let jsName = "MocreoHub"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var basicUser: String?
+    private var basicPass: String?
+
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 12
+        config.httpShouldSetCookies = true
+        config.httpCookieAcceptPolicy = .always
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    static func isHomeNetwork(_ host: String?) -> Bool {
+        guard let host = host?.lowercased(), !host.isEmpty else { return false }
+        if host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
+        switch (parts[0], parts[1]) {
+        case (10, _), (192, 168), (169, 254): return true
+        case (172, let b) where (16...31).contains(b): return true
+        default: return false
+        }
+    }
+
+    @objc func request(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw),
+              url.scheme == "http" || url.scheme == "https",
+              MocreoHubPlugin.isHomeNetwork(url.host) else {
+            call.resolve(["ok": false, "message": "Use the hub's address on your home Wi-Fi, like 192.168.4.231."])
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = (call.getString("method") ?? "GET").uppercased()
+        if let form = call.getObject("form") {
+            var allowed = CharacterSet.alphanumerics
+            allowed.insert(charactersIn: "-._~")
+            let body = form.compactMap { key, value -> String? in
+                let text = (value as? String) ?? "\(value)"
+                guard let k = key.addingPercentEncoding(withAllowedCharacters: allowed),
+                      let v = text.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+                return "\(k)=\(v)"
+            }.joined(separator: "&")
+            req.httpBody = Data(body.utf8)
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        }
+        basicUser = call.getString("user")
+        basicPass = call.getString("pass")
+        session.dataTask(with: req) { data, response, error in
+            if let error = error {
+                call.resolve(["ok": false, "message": error.localizedDescription])
+                return
+            }
+            let http = response as? HTTPURLResponse
+            call.resolve([
+                "ok": true,
+                "status": http?.statusCode ?? 0,
+                "url": http?.url?.absoluteString ?? raw,
+                "body": String(decoding: data ?? Data(), as: UTF8.self)
+            ])
+        }.resume()
+    }
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let method = challenge.protectionSpace.authenticationMethod
+        if (method == NSURLAuthenticationMethodHTTPBasic || method == NSURLAuthenticationMethodHTTPDigest),
+           challenge.previousFailureCount == 0, let user = basicUser, let pass = basicPass {
+            completionHandler(.useCredential, URLCredential(user: user, password: pass, persistence: .forSession))
+        } else {
+            completionHandler(.performDefaultHandling, nil)
+        }
+    }
+}
+
 class PlungeBridgeController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(HealthHeartPlugin())
         bridge?.registerPluginInstance(AudioMixPlugin())
         bridge?.registerPluginInstance(PhotoSavePlugin())
+        bridge?.registerPluginInstance(MocreoHubPlugin())
     }
 }

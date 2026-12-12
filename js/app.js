@@ -3,6 +3,7 @@ import { createAudio } from './audio.js';
 import { createVoice, CLIP_IDS } from './voice.js';
 import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart, latestHeart, ownMusicSession, duckOthers, savePhoto } from './native.js';
 import { mergeSamples, summarizeHr, hrShareLine, chartSvg } from './heart.js';
+import { readHub } from './hub.js';
 import {
   C, CALM, HARD_COLD, SCAN, HARD_HEAT, SAVAGE_COLD, SAVAGE_HEAT,
   breathIntro, letGoRound, holdCue, minutesIn, roundOf, awardClips, coachLine
@@ -15,7 +16,7 @@ const DEF = {
   i: { preset: 'intermediate', custom: 3, prep: 2, voice: true, tempOn: true, tempF: 50, music: true, track: 'drift' },
   s: { preset: 'classic', custom: 15, voice: true, tempF: 175, music: true, track: 'firstlight' },
   c: { rounds: 3, hot: 12, cold: 2, trans: 1, order: 'hc', hotF: 175, coldF: 50, voice: true, music: true, trackHot: 'cedar', trackCold: 'drift' },
-  g: { voice: 'harper_32', musicVol: 0.7, coach: 'calm', heart: false }
+  g: { voice: 'harper_32', musicVol: 0.7, coach: 'calm', heart: false, hub: null }
 };
 
 const saved = store.get('settings', {});
@@ -23,6 +24,8 @@ const S = {};
 for (const key of Object.keys(DEF)) S[key] = Object.assign({}, DEF[key], saved[key] || {});
 if (!['harper_32', 'george', 'john-rhys-davies'].includes(S.g.voice)) S.g.voice = 'harper_32';
 if (typeof S.g.heart !== 'boolean') S.g.heart = false;
+if (!S.g.hub || typeof S.g.hub !== 'object') S.g.hub = { on: false, host: '', user: 'admin', pass: '', map: {} };
+if (!S.g.hub.map || typeof S.g.hub.map !== 'object') S.g.hub.map = {};
 if (S.s.track === 'cedar') S.s.track = 'firstlight';
 if (!['off', 'firstlight', 'hearth', 'stillness', 'own'].includes(S.s.track)) S.s.track = 'firstlight';
 
@@ -335,7 +338,7 @@ function startLoop(fn) {
     fn();
   };
   sess._step = step;
-  loopId = setInterval(() => { paintHr(); step(); }, 200);
+  loopId = setInterval(() => { paintHr(); paintHub(); step(); }, 200);
 }
 function stopLoop() {
   if (loopId) clearInterval(loopId);
@@ -408,6 +411,8 @@ function endSession() {
   unwake();
   audio.disarmSession();
   stopHrPoll();
+  stopHub();
+  closeQs();
   stopHeart();
   audio.keepAlive(false);
   audio.resume();
@@ -541,7 +546,207 @@ function paintHr() {
   const age = live ? hrAge(ago) : hrAge(ago) + ' · ' + HR_HINT;
   if (hrDom.age.textContent !== age) hrDom.age.textContent = age;
 }
+// MOCREO hub: live sauna (hot) and plunge (cold) temperature on home Wi-Fi.
+// When a fresh reading arrives it becomes the session's temperature, so the
+// log, summary and share card use it. Without one, the typed setting stands.
+let hubPoll = 0;
+let hubLive = {};
+let hubErr = '';
+const THERMO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0zM12 4a1 1 0 0 1 1 1v6h-2V5a1 1 0 0 1 1-1z"/></svg>';
+function hubOn() {
+  const h = S.g.hub;
+  return isNative() && h && h.on && h.host && Object.values(h.map || {}).some(Boolean);
+}
+function hubRole() {
+  if (!sess) return '';
+  if (sess.type === 'sauna') return 'h';
+  if (sess.type === 'bath') return 'c';
+  if (sess.type === 'contrast') {
+    const st = cxStep();
+    if (!st) return '';
+    if (st.k === 'h' || st.k === 'c') return st.k;
+    return st.to || '';
+  }
+  return '';
+}
+function applyHubTemp(role, tempF) {
+  const f = Math.round(tempF);
+  if (!sess || !Number.isFinite(f)) return;
+  if (role === 'h') {
+    if (sess.type === 'sauna') S.s.tempF = f;
+    if (sess.type === 'contrast') S.c.hotF = f;
+  } else if (role === 'c') {
+    if (sess.type === 'bath') { S.i.tempF = f; S.i.tempOn = true; }
+    if (sess.type === 'contrast') S.c.coldF = f;
+  }
+  const chip = $('baTemp');
+  if (chip && !chip.hidden && role === hubRole() && (sess.type === 'sauna' || sess.type === 'bath')) chip.textContent = `${f}°F · ${fToC(f)}°C`;
+}
+async function pollHub() {
+  if (!sess || sess.over || !hubOn()) return;
+  const res = await readHub(S.g.hub);
+  if (!sess || sess.over) return;
+  if (!res.ok) { hubErr = res.message || 'Sensor not reachable.'; return; }
+  hubErr = '';
+  res.sensors.forEach((sensor) => {
+    const role = S.g.hub.map[sensor.sn];
+    if (!role || sensor.tempF == null) return;
+    hubLive[role] = { tempF: sensor.tempF, ageMin: sensor.ageMin, at: Date.now() };
+    if (sensor.ageMin == null || sensor.ageMin <= 10) applyHubTemp(role, sensor.tempF);
+  });
+}
+function startHub() {
+  stopHub();
+  hubLive = {};
+  hubErr = '';
+  if (!sess || sess.type === 'breath' || !hubOn()) return;
+  pollHub();
+  hubPoll = setInterval(pollHub, 15000);
+}
+function stopHub() {
+  clearInterval(hubPoll);
+  hubPoll = 0;
+}
+function paintHub() {
+  const el = $('baHubT');
+  if (!el) return;
+  const role = hubRole();
+  if (!sess || sess.over || sess.type === 'breath' || !hubOn() || !role || !Object.values(S.g.hub.map).includes(role)) {
+    if (!el.hidden) { el.hidden = true; el.textContent = ''; }
+    return;
+  }
+  el.hidden = false;
+  const live = hubLive[role];
+  const name = role === 'h' ? 'sauna' : 'plunge';
+  let html;
+  if (live) {
+    const age = live.ageMin == null || live.ageMin < 1 ? 'live' : live.ageMin + ' min old';
+    html = `${THERMO}<b>${Math.round(live.tempF * 10) / 10}°F</b><small>${name} · ${age}</small>`;
+    el.className = 'hubtemp';
+  } else {
+    html = '';
+    el.className = 'hubtemp msg';
+  }
+  if (live) {
+    if (el.innerHTML !== html) el.innerHTML = html;
+  } else {
+    const msg = hubErr ? `Sensor: ${hubErr}` : `Reading the ${name} sensor…`;
+    if (el.textContent !== msg) el.textContent = msg;
+  }
+}
+// Session settings panel: change temperature, sensor, coach, voice and music
+// without stopping the timer. Contrast follows the half you are in now.
+function qsRole() {
+  const role = hubRole();
+  if (role) return role;
+  return sess && sess.type === 'bath' ? 'c' : 'h';
+}
+function qsTempKey(role) {
+  if (sess.type === 'sauna') return 's.tempF';
+  if (sess.type === 'bath') return 'i.tempF';
+  return role === 'h' ? 'c.hotF' : 'c.coldF';
+}
+function qsTrackKey(role) {
+  if (sess.type === 'bath') return 'i.track';
+  if (sess.type === 'contrast' && role === 'c') return 'c.trackCold';
+  return 's.track';
+}
+function qsCurrentTrack(role) {
+  if (sess.type === 'bath' && !S.i.music) return 'off';
+  if (sess.type === 'sauna' && !S.s.music) return 'off';
+  if (sess.type === 'contrast' && !S.c.music) return 'off';
+  return getK(qsTrackKey(role));
+}
+function paintQsTemp() {
+  if (!sess) return;
+  const role = qsRole();
+  const key = qsTempKey(role);
+  const live = hubOn() && hubLive[role];
+  const range = $('qsTemp');
+  const hot = role === 'h';
+  range.min = hot ? 120 : 28;
+  range.max = hot ? 220 : 68;
+  range.value = getK(key);
+  range.disabled = !!live;
+  $('qsTempName').textContent = hot ? 'Sauna temperature' : 'Plunge temperature';
+  $('qsTempV').textContent = live
+    ? `${Math.round(live.tempF * 10) / 10}°F · sensor`
+    : `${getK(key)}°F / ${fToC(getK(key))}°C`;
+  const hint = $('qsTempHint');
+  hint.hidden = !live;
+  hint.textContent = live ? 'Reading from your sensor. Turn the sensor off to set it yourself.' : '';
+  const h = S.g.hub;
+  const canHub = isNative() && h && h.host && Object.values(h.map || {}).includes(role);
+  $('qsHubRow').hidden = !canHub;
+  $('qsHub').checked = !!(h && h.on);
+}
+function openQs() {
+  if (!sess || sess.over) return;
+  const role = qsRole();
+  paintQsTemp();
+  $('qsVoice').checked = voiceOn;
+  const sel = $('qsTrack');
+  const cold = role === 'c';
+  const opts = cold
+    ? [['off', 'Off'], ['own', 'My own music']].concat(Object.entries(audio.tracks).filter(([, t]) => !t.file).map(([k, t]) => [k, t.name]))
+    : HEAT_TRACKS.map((t) => [t.id, t.name]);
+  sel.textContent = '';
+  opts.forEach(([v, name]) => {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = name;
+    sel.appendChild(o);
+  });
+  sel.value = qsCurrentTrack(role);
+  $('qsTrackName').textContent = cold ? 'Plunge music' : 'Sauna music';
+  $('qsVol').value = S.g.musicVol;
+  $('qsVolV').textContent = Math.round(S.g.musicVol * 100) + '%';
+  refresh();
+  $('qs').hidden = false;
+  document.body.classList.add('sharing');
+}
+function closeQs() {
+  $('qs').hidden = true;
+  document.body.classList.remove('sharing');
+}
+$('baGear').onclick = openQs;
+$('qsDone').onclick = closeQs;
+$('qsTemp').addEventListener('input', () => {
+  if (!sess) return;
+  const role = qsRole();
+  const f = +$('qsTemp').value;
+  const [a, b] = qsTempKey(role).split('.');
+  S[a][b] = f;
+  if (sess.type === 'bath') S.i.tempOn = true;
+  store.set('settings', S);
+  const chip = $('baTemp');
+  if (chip && !chip.hidden && (sess.type === 'sauna' || sess.type === 'bath')) chip.textContent = `${f}°F · ${fToC(f)}°C`;
+  paintQsTemp();
+});
+$('qsHub').onchange = () => {
+  S.g.hub.on = $('qsHub').checked;
+  store.set('settings', S);
+  if (S.g.hub.on) startHub();
+  else { stopHub(); hubLive = {}; }
+  paintQsTemp();
+};
+$('qsVoice').onchange = () => { voiceOn = $('qsVoice').checked; };
+$('qsTrack').onchange = () => {
+  if (!sess) return;
+  const role = qsRole();
+  const v = $('qsTrack').value;
+  const music = v !== 'off';
+  if (sess.type === 'bath') { S.i.music = music; if (music) S.i.track = v; }
+  else if (sess.type === 'sauna') { S.s.music = music; S.s.track = v; }
+  else { S.c.music = music; if (role === 'c') { if (music) S.c.trackCold = v; } else S.s.track = v; }
+  store.set('settings', S);
+  audio.setOwnMusic(v === 'own');
+  audio.playTrack(music && v !== 'own' ? v : 'off', 2);
+  if (sess.paused) audio.suspend();
+};
+$('qsVol').addEventListener('input', () => { $('qsVolV').textContent = Math.round(S.g.musicVol * 100) + '%'; });
 async function beginHeart() {
+  startHub();
   hrSamples = [];
   hrSeen = new Set();
   hrLast = null;
@@ -2026,6 +2231,7 @@ fillTracks();
 bindControls();
 refresh();
 setupHeartSetting();
+setupHubSetting();
 renderHome();
 if (!store.get('safetyOk')) {
   $('v-home').hidden = true;
@@ -2034,6 +2240,103 @@ if (!store.get('safetyOk')) {
   document.body.dataset.view = 'safety';
 } else {
   show('home');
+}
+
+function setupHubSetting() {
+  const native = isNative();
+  $('gHubWeb').hidden = native;
+  $('gHubNative').hidden = !native;
+  if (!native) return;
+  const h = S.g.hub;
+  const box = $('gHub');
+  const host = $('gHubHost');
+  const user = $('gHubUser');
+  const pass = $('gHubPass');
+  box.checked = !!h.on;
+  host.value = h.host || '';
+  user.value = h.user || 'admin';
+  pass.value = h.pass || '';
+  const save = () => store.set('settings', S);
+  const describe = () => {
+    const n = Object.values(h.map || {}).filter(Boolean).length;
+    $('gHubHint').textContent = !h.on
+      ? 'Off: you set the sauna and plunge temperature yourself before each session.'
+      : n
+        ? 'On: the timer shows the assigned sensor live and logs its temperature. Away from home Wi-Fi, your own setting is used.'
+        : 'Enter the hub address from the MOCREO app (Hub Settings → IP Address), tap Find sensors, then pick Hot for the sauna and Cold for the plunge.';
+  };
+  const readForm = () => {
+    h.host = host.value.trim();
+    h.user = user.value.trim() || 'admin';
+    h.pass = pass.value;
+    save();
+  };
+  const render = (sensors) => {
+    const list = $('gHubList');
+    list.textContent = '';
+    sensors.forEach((sensor) => {
+      const item = document.createElement('div');
+      item.className = 'hubsensor';
+      const top = document.createElement('div');
+      top.className = 'between';
+      const name = document.createElement('b');
+      name.textContent = `${sensor.model || 'Sensor'} ···${sensor.sn.slice(-6)}`;
+      const val = document.createElement('small');
+      val.textContent = sensor.tempF == null
+        ? (sensor.known ? '' : 'no reading')
+        : `${Math.round(sensor.tempF * 10) / 10}°F` + (sensor.ageMin == null ? '' : sensor.ageMin < 1 ? ' · now' : ` · ${sensor.ageMin} min ago`);
+      top.append(name, val);
+      const seg = document.createElement('div');
+      seg.className = 'seg';
+      [['', 'Off'], ['h', 'Hot (sauna)'], ['c', 'Cold (plunge)']].forEach(([role, label]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.setAttribute('aria-pressed', String((h.map[sensor.sn] || '') === role));
+        b.onclick = () => {
+          if (role) Object.keys(h.map).forEach((sn) => { if (h.map[sn] === role) delete h.map[sn]; });
+          if (role) h.map[sensor.sn] = role; else delete h.map[sensor.sn];
+          save();
+          render(sensors);
+          describe();
+        };
+        seg.appendChild(b);
+      });
+      item.append(top, seg);
+      list.appendChild(item);
+    });
+  };
+  const find = async () => {
+    readForm();
+    const list = $('gHubList');
+    list.textContent = '';
+    const wait = document.createElement('p');
+    wait.className = 'hint';
+    wait.textContent = 'Looking for the hub…';
+    list.appendChild(wait);
+    const res = await readHub(h);
+    if (!res.ok) {
+      wait.textContent = res.message + (res.diag ? ` (${res.diag})` : '');
+      return;
+    }
+    h.known = res.sensors.map((x) => ({ sn: x.sn, model: x.model }));
+    save();
+    render(res.sensors);
+  };
+  const show = () => {
+    $('gHubForm').hidden = !h.on;
+    describe();
+  };
+  box.onchange = () => {
+    h.on = box.checked;
+    save();
+    show();
+    if (h.on && h.host) find();
+  };
+  [host, user, pass].forEach((el) => { el.onchange = readForm; });
+  $('gHubTest').onclick = find;
+  if (Array.isArray(h.known)) render(h.known.map((x) => ({ ...x, tempF: null, ageMin: null, known: true })));
+  show();
 }
 
 function setupHeartSetting() {

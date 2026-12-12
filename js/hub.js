@@ -1,0 +1,108 @@
+/**
+ * MOCREO hub (H1) on the home network. The hub's web portal lists each sensor
+ * on /sensors as "<model> SN: <serial> <temp>°F ... Last updated N mins ago".
+ * We log in through its form when asked, read that page, and pull out the
+ * readings. Works only while the phone is on the same Wi-Fi as the hub.
+ */
+import { hubRequest } from './native.js';
+
+export function hubBase(host) {
+  const clean = String(host || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  return clean ? 'http://' + clean : '';
+}
+
+function textOf(html) {
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const root = doc.body || doc.documentElement;
+    // Join every text node with a space so adjacent cells ("…2E00" and "198.5")
+    // never run together the way textContent would.
+    const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+    const bits = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const tag = n.parentNode && n.parentNode.nodeName;
+      if (tag !== 'SCRIPT' && tag !== 'STYLE') bits.push(n.nodeValue);
+    }
+    return bits.join(' ').replace(/\s+/g, ' ');
+  } catch (e) {
+    return String(html).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  }
+}
+
+/** Every sensor on the page: { sn, model, value, unit, tempF, ageMin }. */
+export function parseSensors(html) {
+  const text = textOf(html);
+  const parts = text.split(/SN\s*[:#]\s*/i);
+  const out = [];
+  for (let i = 1; i < parts.length; i++) {
+    const seg = parts[i];
+    const sn = (seg.match(/^([0-9A-F]{6,})/i) || [])[1];
+    if (!sn) continue;
+    const temp = seg.match(/(-?\d{1,3}(?:\.\d+)?)\s*°\s*([FC])\b/i);
+    const model = (parts[i - 1].match(/([A-Z]{1,4}\d{1,3}[A-Z]?)\s*$/) || [])[1] || '';
+    const age = seg.split(/SN\s*[:#]/i)[0].match(/Last updated\s+(\d+)\s*(sec|min|hour|day)/i);
+    let ageMin = null;
+    if (age) {
+      const n = Number(age[1]);
+      const u = age[2].toLowerCase();
+      ageMin = u === 'sec' ? 0 : u === 'min' ? n : u === 'hour' ? n * 60 : n * 1440;
+    }
+    const value = temp ? Number(temp[1]) : null;
+    const unit = temp ? temp[2].toUpperCase() : '';
+    const tempF = value == null ? null : unit === 'C' ? value * 9 / 5 + 32 : value;
+    out.push({ sn: sn.toUpperCase(), model, value, unit, tempF, ageMin });
+  }
+  return out;
+}
+
+function isLoginPage(res) {
+  return /type\s*=\s*["']?password/i.test(res.body || '') || /\/login/i.test(res.url || '');
+}
+
+async function login(base, cfg, page) {
+  let action = '/login';
+  const form = {};
+  try {
+    const doc = new DOMParser().parseFromString(page.body || '', 'text/html');
+    const el = doc.querySelector('form');
+    if (el && el.getAttribute('action')) action = el.getAttribute('action');
+    let userSet = false;
+    doc.querySelectorAll('input[name]').forEach((input) => {
+      const type = (input.getAttribute('type') || 'text').toLowerCase();
+      const name = input.getAttribute('name');
+      if (type === 'password') form[name] = cfg.pass || '';
+      else if (type === 'hidden') form[name] = input.getAttribute('value') || '';
+      else if (!userSet && (type === 'text' || type === 'email')) { form[name] = cfg.user || 'admin'; userSet = true; }
+    });
+  } catch (e) { /* fall back to common names */ }
+  if (!Object.keys(form).length) { form.username = cfg.user || 'admin'; form.password = cfg.pass || ''; }
+  const url = new URL(action, base + '/login').href;
+  return hubRequest({ url, method: 'POST', form, user: cfg.user, pass: cfg.pass });
+}
+
+/**
+ * Read all sensors. Resolves { ok, sensors, message, diag }.
+ * `diag` is a short look at the page when nothing could be read.
+ */
+export async function readHub(cfg) {
+  const base = hubBase(cfg && cfg.host);
+  if (!base) return { ok: false, sensors: [], message: 'Enter the hub’s IP address.' };
+  const get = () => hubRequest({ url: base + '/sensors', user: cfg.user || 'admin', pass: cfg.pass || '' });
+  let res = await get();
+  if (!res) return { ok: false, sensors: [], message: 'Hub readings work in the iPhone app.' };
+  if (!res.ok) return { ok: false, sensors: [], message: res.message || 'The hub did not answer. Is this phone on the same Wi-Fi?' };
+  if (res.status === 401) return { ok: false, sensors: [], message: 'The hub rejected the password.' };
+  if (isLoginPage(res)) {
+    const done = await login(base, cfg, res);
+    if (!done || !done.ok) return { ok: false, sensors: [], message: (done && done.message) || 'Could not log in to the hub.' };
+    res = await get();
+    if (!res || !res.ok) return { ok: false, sensors: [], message: (res && res.message) || 'The hub did not answer after login.' };
+    if (isLoginPage(res)) return { ok: false, sensors: [], message: 'The hub rejected the password.' };
+  }
+  const sensors = parseSensors(res.body || '');
+  if (!sensors.length) {
+    const text = textOf(res.body || '').trim().slice(0, 240);
+    return { ok: false, sensors, message: 'Reached the hub but found no sensor readings.', diag: `HTTP ${res.status} · ${text}` };
+  }
+  return { ok: true, sensors };
+}

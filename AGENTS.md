@@ -31,6 +31,10 @@ Never commit secrets, an `.p8`, or a `.p12`. API key material lives only in GitH
 
 Keep `NSHealthShareUsageDescription` and `NSHealthUpdateUsageDescription` in `ios/App/App/Info.plist`. Keep the HealthKit entitlement in `ios/App/App/App.entitlements` (`com.apple.developer.healthkit` true, and `healthkit.access` an empty array). The app reads heart rate; the watch companion saves each session as a workout. Keep `ios/App/Watch/Watch.entitlements` HealthKit-on as well.
 
+## MOCREO hub
+
+`js/hub.js` reads sauna and plunge temperatures from a MOCREO H1 hub's local web portal through the native `MocreoHub` plugin (home-network addresses only). Parsing joins text nodes with spaces; keep it that way or serial numbers swallow the temperature digits. Keep `js/native.js`, `js/heart.js` and `js/hub.js` in the `sw.js` shell list.
+
 ## Audio
 
 Heat tracks are local MP3s. Play them with one shared audio element. Do not decode a whole file into a PCM buffer. Preview and the session must use that same player: Start, leaving setup, or changing tracks stops the preview first so a track cannot play twice. Cold beds are oscillators. “My own music” plays no PlungeTX track.

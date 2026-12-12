@@ -29,6 +29,13 @@
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
 	<string>PlungeTX reads heart rate from Apple Health so you can see it during a plunge, sauna, or contrast session. Readings stay on this iPhone and are not used for ads.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>PlungeTX reads your sauna and plunge temperatures from your MOCREO hub on your home Wi-Fi.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>PlungeTX saves your session card to Photos when you tap Save image. It does not read your photos.</string>
 	<key>NSHealthUpdateUsageDescription</key>
