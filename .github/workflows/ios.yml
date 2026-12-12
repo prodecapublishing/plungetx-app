@@ -41,7 +41,7 @@ jobs:
   testflight:
     name: Signed TestFlight upload
     needs: simulator
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: macos-26
     steps:
       - name: Checkout
