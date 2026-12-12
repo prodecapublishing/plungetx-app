@@ -58,10 +58,19 @@ export function createVoice({ voiceId, onDuck }) {
       pump();
     };
     el.onended = advance;
-    el.onerror = advance;
+    el.onerror = () => {
+      const media = el.error;
+      console.warn('PlungeTX voice audio.error', id, media && media.code, media && media.message);
+      advance();
+    };
     el.src = clipUrl(id);
     const pending = el.play();
-    if (pending && pending.catch) pending.catch(() => advance());
+    if (pending && pending.catch) {
+      pending.catch((err) => {
+        console.warn('PlungeTX voice audio.play rejected', id, err && err.name, err && err.message);
+        advance();
+      });
+    }
   }
 
   function cancel(unduck = true) {

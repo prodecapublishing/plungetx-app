@@ -6,6 +6,7 @@ Prints ids and HTTP status only. Never prints the key, JWT, or certificate bytes
 import base64
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import time
@@ -17,6 +18,8 @@ API = "https://api.appstoreconnect.apple.com"
 BUNDLE = "com.plungetx.app"
 TEAM = "S7AR9S7F9C"
 PROFILE_NAME = "PlungeTXAppStore"
+HK = "com.apple.developer.healthkit"
+HK_ACCESS = "com.apple.developer.healthkit.access"
 
 
 def b64url(raw):
@@ -106,6 +109,90 @@ def make_room(token):
         print(f"Revoked oldest distribution certificate {oldest['id']} to stay under the cap.")
 
 
+def healthkit_on(ents):
+    value = (ents or {}).get(HK)
+    return value is True or value == 1
+
+
+def describe_profile(data):
+    ents = data.get("Entitlements") or {}
+    print(f"Profile com.apple.developer.healthkit: {'yes' if healthkit_on(ents) else 'no'}.")
+    print(f"Profile com.apple.developer.healthkit.access: {'yes' if HK_ACCESS in ents else 'no'}.")
+    return healthkit_on(ents)
+
+
+def decode_profile(path):
+    decoded = subprocess.check_output(["security", "cms", "-D", "-i", str(path)])
+    return plistlib.loads(decoded)
+
+
+def drop_stale_profiles(token, bundle_uuid):
+    """Always make a new App Store profile. Older ones predate HealthKit on the App ID."""
+    status, profiles = api(
+        token, "GET", "/v1/profiles?filter[profileType]=IOS_APP_STORE&include=bundleId&limit=50"
+    )
+    if status != 200 or profiles is None:
+        raise SystemExit(f"Could not list App Store profiles (HTTP {status}).")
+    for item in profiles.get("data") or []:
+        rel = ((item.get("relationships") or {}).get("bundleId") or {}).get("data") or {}
+        bundle_id = rel.get("id")
+        if not bundle_id:
+            linked_status, linked = api(token, "GET", f"/v1/profiles/{item['id']}/bundleId")
+            if linked_status == 200 and linked:
+                bundle_id = (linked.get("data") or {}).get("id")
+        name = (item.get("attributes") or {}).get("name") or ""
+        if bundle_id == bundle_uuid or name == PROFILE_NAME:
+            api(token, "DELETE", f"/v1/profiles/{item['id']}")
+            print(f"Removed previous App Store profile {item['id']}.")
+
+
+def install_profile(token, bundle_uuid, cert_id, work):
+    status, profile = api(token, "POST", "/v1/profiles", {
+        "data": {
+            "type": "profiles",
+            "attributes": {"name": PROFILE_NAME, "profileType": "IOS_APP_STORE"},
+            "relationships": {
+                "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
+                "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
+            },
+        }
+    })
+    if status not in (200, 201) or not profile:
+        raise SystemExit(f"Could not create an App Store profile (HTTP {status}).")
+    profile_id = profile["data"]["id"]
+    raw_profile = work / "profile.mobileprovision"
+    raw_profile.write_bytes(base64.b64decode(profile["data"]["attributes"]["profileContent"]))
+    parsed = decode_profile(raw_profile)
+    if describe_profile(parsed):
+        return profile_id, raw_profile, parsed
+    api(token, "POST", "/v1/bundleIdCapabilities", {
+        "data": {
+            "type": "bundleIdCapabilities",
+            "attributes": {"capabilityType": "HEALTHKIT"},
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}}},
+        }
+    })
+    api(token, "DELETE", f"/v1/profiles/{profile_id}")
+    status, profile = api(token, "POST", "/v1/profiles", {
+        "data": {
+            "type": "profiles",
+            "attributes": {"name": PROFILE_NAME, "profileType": "IOS_APP_STORE"},
+            "relationships": {
+                "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
+                "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
+            },
+        }
+    })
+    if status not in (200, 201) or not profile:
+        raise SystemExit(f"Could not recreate the App Store profile (HTTP {status}).")
+    profile_id = profile["data"]["id"]
+    raw_profile.write_bytes(base64.b64decode(profile["data"]["attributes"]["profileContent"]))
+    parsed = decode_profile(raw_profile)
+    if not describe_profile(parsed):
+        raise SystemExit("Fresh App Store profile is missing com.apple.developer.healthkit.")
+    return profile_id, raw_profile, parsed
+
+
 def prepare():
     token = tok()
     status, bundles = api(token, "GET", "/v1/bundleIds?filter[identifier]=com.plungetx.app&limit=1")
@@ -137,66 +224,20 @@ def prepare():
     cer_path.write_bytes(base64.b64decode(created["data"]["attributes"]["certificateContent"]))
     print(f"Created distribution certificate {cert_id}.")
 
-    status, profiles = api(token, "GET", "/v1/profiles?filter[profileType]=IOS_APP_STORE&limit=50")
-    if status == 200 and profiles:
-        for item in profiles.get("data") or []:
-            if (item.get("attributes") or {}).get("name") == "PlungeTXAppStore":
-                api(token, "DELETE", f"/v1/profiles/{item['id']}")
-                print(f"Removed previous profile {item['id']}.")
-
-    status, profile = api(token, "POST", "/v1/profiles", {
-        "data": {
-            "type": "profiles",
-            "attributes": {"name": "PlungeTXAppStore", "profileType": "IOS_APP_STORE"},
-            "relationships": {
-                "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
-                "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
-            },
-        }
-    })
-    if status not in (200, 201) or not profile:
-        raise SystemExit(f"Could not create an App Store profile (HTTP {status}).")
-    profile_id = profile["data"]["id"]
-    profile_bytes = base64.b64decode(profile["data"]["attributes"]["profileContent"])
-    raw_profile = work / "profile.mobileprovision"
-    raw_profile.write_bytes(profile_bytes)
-    decoded = subprocess.check_output(["security", "cms", "-D", "-i", str(raw_profile)])
-    has_health = b"com.apple.developer.healthkit" in decoded
-    print(f"Profile contains HealthKit: {'yes' if has_health else 'no'}.")
-    if not has_health:
-        api(token, "POST", "/v1/bundleIdCapabilities", {
-            "data": {
-                "type": "bundleIdCapabilities",
-                "attributes": {"capabilityType": "HEALTHKIT"},
-                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}}},
-            }
-        })
-        api(token, "DELETE", f"/v1/profiles/{profile_id}")
-        status, profile = api(token, "POST", "/v1/profiles", {
-            "data": {
-                "type": "profiles",
-                "attributes": {"name": "PlungeTXAppStore", "profileType": "IOS_APP_STORE"},
-                "relationships": {
-                    "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
-                    "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
-                },
-            }
-        })
-        if status not in (200, 201) or not profile:
-            raise SystemExit(f"Could not recreate the App Store profile (HTTP {status}).")
-        profile_id = profile["data"]["id"]
-        profile_bytes = base64.b64decode(profile["data"]["attributes"]["profileContent"])
-        raw_profile.write_bytes(profile_bytes)
-        decoded = subprocess.check_output(["security", "cms", "-D", "-i", str(raw_profile)])
-        print(f"Recreated profile contains HealthKit: {'yes' if b'com.apple.developer.healthkit' in decoded else 'no'}.")
+    drop_stale_profiles(token, bundle_uuid)
+    _profile_id, raw_profile, parsed = install_profile(token, bundle_uuid, cert_id, work)
+    profile_uuid = parsed.get("UUID") or ""
+    if not profile_uuid:
+        raise SystemExit("App Store profile has no UUID.")
+    profile_bytes = raw_profile.read_bytes()
     for folder in (
         Path.home() / "Library/MobileDevice/Provisioning Profiles",
         Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles",
     ):
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{profile_id}.mobileprovision").write_bytes(profile_bytes)
-    Path(os.environ["RUNNER_TEMP"], "profile_uuid.txt").write_text(profile_id)
-    print("Installed App Store profile PlungeTXAppStore.")
+        (folder / f"{profile_uuid}.mobileprovision").write_bytes(profile_bytes)
+    Path(os.environ["RUNNER_TEMP"], "profile_uuid.txt").write_text(profile_uuid)
+    print("Installed fresh App Store profile PlungeTXAppStore.")
 
     password = base64.b64encode(os.urandom(24)).decode()
     print(f"::add-mask::{password}")

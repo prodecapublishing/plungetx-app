@@ -776,6 +776,8 @@ function slowBreath(t) {
 
 function startBath() {
   beginAudio();
+  audio.setOwnMusic(S.i.track === 'own');
+  if (S.i.music) audio.playTrack(S.i.track, 5);
   voiceOn = !!S.i.voice;
   const dur = iDuration();
   const prep = Math.round(S.i.prep * 60);
@@ -816,8 +818,6 @@ function startBath() {
   $('baPause').textContent = 'Pause';
   show('bath');
   setPhase('prep');
-  audio.setOwnMusic(S.i.track === 'own');
-  if (S.i.music) audio.playTrack(S.i.track, 5);
   setMedia('Ice bath');
   startLoop(tickBath);
   beginHeart();
@@ -938,6 +938,8 @@ $('iStart').onclick = startBath;
 /* ---------- sauna ---------- */
 function startSauna() {
   beginAudio();
+  audio.setOwnMusic(S.s.track === 'own');
+  if (S.s.music && S.s.track !== 'off') audio.playTrack(S.s.track, 6);
   voiceOn = !!S.s.voice;
   const dur = sDuration();
   sess = {
@@ -962,8 +964,6 @@ function startSauna() {
   $('baPause').textContent = 'Pause';
   show('bath');
   setPhase('heat');
-  audio.setOwnMusic(S.s.track === 'own');
-  if (S.s.music && S.s.track !== 'off') audio.playTrack(S.s.track, 6);
   setMedia('Sauna');
   startLoop(tickSauna);
   beginHeart();

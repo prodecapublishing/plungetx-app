@@ -88,9 +88,22 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
     return ctx;
   }
 
+  function logPlay(pending, label) {
+    if (pending && pending.catch) {
+      pending.catch((err) => console.warn('PlungeTX audio.play rejected', label, err && err.name, err && err.message));
+    }
+  }
+
+  function watchMedia(el, label) {
+    el.addEventListener('error', () => {
+      const media = el.error;
+      console.warn('PlungeTX audio.error', label, el.currentSrc || el.src, media && media.code, media && media.message);
+    });
+  }
+
   function unlock() {
     const audio = ensure();
-    if (audio && audio.state !== 'running') audio.resume();
+    if (audio && audio.state !== 'running') logPlay(audio.resume(), 'AudioContext');
     if (!audio) return;
     const buffer = audio.createBuffer(1, 1, audio.sampleRate);
     const src = audio.createBufferSource();
@@ -131,8 +144,7 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
   function keepAlive(on) {
     keeping = !!on;
     if (on) {
-      const pending = keep.play();
-      if (pending && pending.catch) pending.catch(() => {});
+      logPlay(keep.play(), 'keep-alive');
     } else {
       keep.pause();
     }
@@ -147,12 +159,10 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
     if (ctx && ctx.state !== 'running') ctx.resume();
     filePlayers.forEach((player) => {
       if (!player.alive) return;
-      const pending = player.el.play();
-      if (pending && pending.catch) pending.catch(() => {});
+      logPlay(player.el.play(), 'music-resume');
     });
     if (keeping) {
-      const pending = keep.play();
-      if (pending && pending.catch) pending.catch(() => {});
+      logPlay(keep.play(), 'keep-alive');
     }
   }
 
@@ -298,17 +308,18 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
       this.el.loop = true;
       this.el.preload = 'auto';
       this.el.playsInline = true;
+      this.el.setAttribute('playsinline', '');
+      this.el.style.display = 'none';
+      document.body.appendChild(this.el);
       this.alive = true;
       this.fadeTimer = 0;
+      watchMedia(this.el, url);
     }
     start(fade = 3) {
       filePlayers.add(this);
       const target = musicLevel(musicVol());
       this.el.volume = 0.001;
-      const pending = this.el.play();
-      if (pending && pending.catch) {
-        pending.catch((err) => console.warn('PlungeTX music', this.el.src, err && err.message));
-      }
+      logPlay(this.el.play(), url);
       const steps = 10;
       let i = 0;
       const tick = () => {
@@ -336,6 +347,7 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
           el.pause();
           el.removeAttribute('src');
           try { el.load(); } catch (e) {}
+          if (el.parentNode) el.parentNode.removeChild(el);
         }
       };
       tick();
