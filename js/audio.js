@@ -127,17 +127,34 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
     musicGain.gain.setTargetAtTime(Math.max(0.0001, level), now, 0.2);
   }
 
+  // WebKit plays <audio> in its own process with its own iOS audio session,
+  // so the app's mixWithOthers setting never reaches it and Spotify stops.
+  // The Audio Session API (iOS 16.4+) sets WebKit's session directly:
+  // 'ambient' mixes with other apps, 'transient' lowers them for a cue.
+  function webSession(type) {
+    try {
+      if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type;
+    } catch (e) { /* older iOS: nothing to set */ }
+  }
+
   function duck(on) {
     ducked = !!on;
     applyMusic(musicVol());
-    if (ownMusic && onDuckOthers) onDuckOthers(!!on);
+    if (ownMusic) {
+      webSession(on ? 'transient' : 'ambient');
+      if (onDuckOthers) onDuckOthers(!!on);
+    }
   }
 
-  function setOwnMusic(on) { ownMusic = !!on; }
+  function setOwnMusic(on) {
+    ownMusic = !!on;
+    webSession(ownMusic ? 'ambient' : 'auto');
+  }
 
   function armSession() { if (onSession) onSession(true); }
   function disarmSession() {
     ownMusic = false;
+    webSession('auto');
     if (onSession) onSession(false);
   }
 
