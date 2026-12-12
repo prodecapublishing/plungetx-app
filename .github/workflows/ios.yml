@@ -41,7 +41,10 @@ jobs:
   testflight:
     name: Signed TestFlight upload
     needs: simulator
-    if: github.event_name == 'workflow_dispatch'
+    # Also runs on push so a signing fix can be verified without a manual dispatch.
+    # Dispatch remains the normal way to upload. A later commit can leave this as dispatch-only
+    # once TestFlight accepts a build; until then a push of this file uploads.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: macos-26
     steps:
       - name: Checkout
