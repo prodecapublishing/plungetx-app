@@ -85,6 +85,7 @@ jobs:
           trap cleanup EXIT
           python3 scripts/asc-distribute.py
           PROFILE_NAME=$(cat "$RUNNER_TEMP/profile_name.txt")
+          PROFILE_UUID=$(cat "$RUNNER_TEMP/profile_uuid.txt")
           xcodebuild archive \
             -project ios/App/App.xcodeproj \
             -scheme App \
@@ -96,6 +97,7 @@ jobs:
             "App:CODE_SIGN_STYLE=Manual" \
             "App:CODE_SIGN_IDENTITY=Apple Distribution" \
             "App:PROVISIONING_PROFILE_SPECIFIER=$PROFILE_NAME" \
+            "App:PROVISIONING_PROFILE=$PROFILE_UUID" \
             "App:CODE_SIGN_ENTITLEMENTS=App/App.entitlements" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             MARKETING_VERSION=1.0

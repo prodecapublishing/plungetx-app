@@ -156,9 +156,46 @@ def prepare():
     })
     if status not in (200, 201) or not profile:
         raise SystemExit(f"Could not create an App Store profile (HTTP {status}).")
-    prof_path = Path.home() / "Library/MobileDevice/Provisioning Profiles" / f"{profile['data']['id']}.mobileprovision"
-    prof_path.parent.mkdir(parents=True, exist_ok=True)
-    prof_path.write_bytes(base64.b64decode(profile["data"]["attributes"]["profileContent"]))
+    profile_id = profile["data"]["id"]
+    profile_bytes = base64.b64decode(profile["data"]["attributes"]["profileContent"])
+    raw_profile = work / "profile.mobileprovision"
+    raw_profile.write_bytes(profile_bytes)
+    decoded = subprocess.check_output(["security", "cms", "-D", "-i", str(raw_profile)])
+    has_health = b"com.apple.developer.healthkit" in decoded
+    print(f"Profile contains HealthKit: {'yes' if has_health else 'no'}.")
+    if not has_health:
+        api(token, "POST", "/v1/bundleIdCapabilities", {
+            "data": {
+                "type": "bundleIdCapabilities",
+                "attributes": {"capabilityType": "HEALTHKIT"},
+                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}}},
+            }
+        })
+        api(token, "DELETE", f"/v1/profiles/{profile_id}")
+        status, profile = api(token, "POST", "/v1/profiles", {
+            "data": {
+                "type": "profiles",
+                "attributes": {"name": "PlungeTX App Store", "profileType": "IOS_APP_STORE"},
+                "relationships": {
+                    "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
+                    "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
+                },
+            }
+        })
+        if status not in (200, 201) or not profile:
+            raise SystemExit(f"Could not recreate the App Store profile (HTTP {status}).")
+        profile_id = profile["data"]["id"]
+        profile_bytes = base64.b64decode(profile["data"]["attributes"]["profileContent"])
+        raw_profile.write_bytes(profile_bytes)
+        decoded = subprocess.check_output(["security", "cms", "-D", "-i", str(raw_profile)])
+        print(f"Recreated profile contains HealthKit: {'yes' if b'com.apple.developer.healthkit' in decoded else 'no'}.")
+    for folder in (
+        Path.home() / "Library/MobileDevice/Provisioning Profiles",
+        Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles",
+    ):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{profile_id}.mobileprovision").write_bytes(profile_bytes)
+    Path(os.environ["RUNNER_TEMP"], "profile_uuid.txt").write_text(profile_id)
     print("Installed App Store profile PlungeTX App Store.")
 
     password = base64.b64encode(os.urandom(24)).decode()
