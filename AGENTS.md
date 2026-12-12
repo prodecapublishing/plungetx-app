@@ -15,7 +15,7 @@ PlungeTX is a phone coach for breathing, cold plunges, sauna, and contrast. This
 
 Serve the site with `python3 -m http.server 5173` and open http://localhost:5173/ . A narrow window (about 390×844) matches the phone layout. `npm run stage` only copies files; it does not compile.
 
-Pushes to `main` run the unsigned iOS simulator job. That job checks that HealthKit signing is still wired. It does not upload.
+Pushes to `main` and pull requests into `main` run the unsigned iOS simulator job, so Swift changes are compile-checked before merge. That job checks that HealthKit signing is still wired. It does not upload.
 
 ## Web sync
 
