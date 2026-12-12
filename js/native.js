@@ -148,3 +148,11 @@ export async function queryHeart(startMs, endMs) {
     return [];
   }
 }
+
+/** Save a PNG data URL to Photos. Null when the plugin is missing (website, older build). */
+export async function savePhoto(dataUrl) {
+  const p = plugin('PhotoSave');
+  if (!p || !p.saveImage) return null;
+  try { return await p.saveImage({ data: dataUrl }); }
+  catch (e) { return { saved: false, reason: 'error', message: (e && e.message) || 'Saving failed.' }; }
+}

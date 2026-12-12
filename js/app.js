@@ -1,7 +1,7 @@
 import { store, exportBackup, normalizeBackup } from './store.js';
 import { createAudio } from './audio.js';
 import { createVoice, CLIP_IDS } from './voice.js';
-import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart, latestHeart, ownMusicSession, duckOthers } from './native.js';
+import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart, latestHeart, ownMusicSession, duckOthers, savePhoto } from './native.js';
 import { mergeSamples, summarizeHr, hrShareLine, chartSvg } from './heart.js';
 import {
   C, CALM, HARD_COLD, SCAN, HARD_HEAT, SAVAGE_COLD, SAVAGE_HEAT,
@@ -1962,8 +1962,28 @@ $('shCopy').onclick = (event) => {
   try { navigator.clipboard.writeText(shareText).then(ok, selectTxt); }
   catch (e) { selectTxt(); }
 };
-$('shSave').onclick = () => {
+function flashSave(label) {
+  const button = $('shSave');
+  button.textContent = label;
+  setTimeout(() => { button.textContent = 'Save image'; }, 2200);
+}
+$('shSave').onclick = async () => {
   if (!shareURL) return;
+  if (isNative()) {
+    const res = await savePhoto(shareURL);
+    if (res && res.saved) { haptic('success'); flashSave('Saved to Photos'); return; }
+    if (res && res.reason === 'denied') {
+      $('shHint').textContent = 'PlungeTX needs permission to add photos. Turn it on in Settings → Apps → PlungeTX → Photos.';
+      return;
+    }
+    // Plugin missing or failed: the share sheet has its own Save Image.
+    if (shareFile && navigator.canShare && navigator.canShare({ files: [shareFile] })) {
+      navigator.share({ files: [shareFile] }).catch(() => {});
+      return;
+    }
+    $('shHint').textContent = 'Press and hold the card, then tap Save to Photos.';
+    return;
+  }
   const a = document.createElement('a');
   a.href = shareURL;
   a.download = 'plungetx.png';

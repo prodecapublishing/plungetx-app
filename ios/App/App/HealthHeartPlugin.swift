@@ -1,6 +1,8 @@
 import AVFoundation
 import Capacitor
 import HealthKit
+import Photos
+import UIKit
 
 @objc(HealthHeartPlugin)
 public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -183,9 +185,48 @@ public class AudioMixPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+/// Saves the share card to Photos. A web view ignores <a download>, so the
+/// Save image button needs this in the iPhone app. Asks for add-only access.
+@objc(PhotoSavePlugin)
+public class PhotoSavePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "PhotoSavePlugin"
+    public let jsName = "PhotoSave"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "saveImage", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func saveImage(_ call: CAPPluginCall) {
+        guard let raw = call.getString("data") else {
+            call.resolve(["saved": false, "reason": "error", "message": "No image to save."])
+            return
+        }
+        let base64 = raw.components(separatedBy: ",").last ?? raw
+        guard let data = Data(base64Encoded: base64), let image = UIImage(data: data) else {
+            call.resolve(["saved": false, "reason": "error", "message": "The image could not be read."])
+            return
+        }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                call.resolve(["saved": false, "reason": "denied"])
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }) { ok, error in
+                if ok {
+                    call.resolve(["saved": true])
+                } else {
+                    call.resolve(["saved": false, "reason": "error", "message": error?.localizedDescription ?? "Saving failed."])
+                }
+            }
+        }
+    }
+}
+
 class PlungeBridgeController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(HealthHeartPlugin())
         bridge?.registerPluginInstance(AudioMixPlugin())
+        bridge?.registerPluginInstance(PhotoSavePlugin())
     }
 }
