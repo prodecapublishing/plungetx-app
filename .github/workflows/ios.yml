@@ -79,8 +79,6 @@ jobs:
             <string>app-store-connect</string>
             <key>signingStyle</key>
             <string>automatic</string>
-            <key>signingCertificate</key>
-            <string>Apple Distribution</string>
             <key>teamID</key>
             <string>S7AR9S7F9C</string>
             <key>uploadSymbols</key>
@@ -98,6 +96,9 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           echo "App Store build number ${{ github.run_number }}"
+          # Archive unsigned. Signing here asks for an iOS Development profile,
+          # and that profile needs a registered device. App Store signing happens
+          # at export, which creates a distribution profile and does not.
           xcodebuild archive \
             -project ios/App/App.xcodeproj \
             -scheme App \
@@ -105,15 +106,11 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -allowProvisioningUpdates \
-            DEVELOPMENT_TEAM=S7AR9S7F9C \
-            CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            MARKETING_VERSION=1.0 \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            MARKETING_VERSION=1.0
           xcodebuild \
             -exportArchive \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
