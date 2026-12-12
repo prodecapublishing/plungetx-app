@@ -7,6 +7,9 @@ Proposed copy for the first PlungeTX iOS release. The app is free.
 | Field | Value |
 | --- | --- |
 | Bundle ID | `com.plungetx.app` |
+| Team | BLAMB INVESTMENTS LLC (`S7AR9S7F9C`) |
+| Apple ID | `6846508018` |
+| SKU | `plungetx-ios` |
 | Name | PlungeTX: Plunge & Sauna Timer |
 | Subtitle | Guided plunge, sauna & breath |
 | Category | Health & Fitness |

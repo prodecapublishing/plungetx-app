@@ -11,29 +11,36 @@ The website at plungetx.com/app and the GitHub Pages copy are unchanged by the s
 3. Generate a key with the **Admin** role (or App Manager, if that role can manage certificates and uploads). Download the `AuthKey_XXXXXXXXXX.p8` file once. Apple will not show it again.
 4. Note the **Key ID** (10 characters) and the **Issuer ID** (a UUID at the top of the Keys page).
 
-## 2. Team ID
+## 2. What is already registered
 
-App Store Connect → Users and Access → People, or [developer.apple.com/account](https://developer.apple.com/account) → Membership details. The Team ID is 10 characters.
+These are hardcoded in the Xcode project. They are not secrets.
 
-## 3. App record and HealthKit
+| Item | Value |
+| --- | --- |
+| Team | BLAMB INVESTMENTS LLC |
+| Team ID | `S7AR9S7F9C` |
+| Bundle ID | `com.plungetx.app` (explicit App ID, HealthKit on) |
+| App Store Connect name | PlungeTX: Plunge & Sauna Timer |
+| Apple ID | `6846508018` |
+| SKU | `plungetx-ios` |
 
-1. App Store Connect → Apps → New App.
-2. Platform iOS, name **PlungeTX: Plunge & Sauna Timer**, primary language English, bundle ID **com.plungetx.app**, SKU `plungetx-ios`.
-3. If `com.plungetx.app` is not in the bundle ID menu, register it first at developer.apple.com → Identifiers → App IDs. Enable the **HealthKit** capability on that identifier. The app reads heart rate and does not write workouts.
-4. Listing text is in `docs/app-store-listing.md`. Privacy policy URL: `https://plungetx.com/app/privacy/`.
+## 3. GitHub secrets
 
-## 4. GitHub secrets
-
-Repo **prodecapublishing/plungetx-app** → Settings → Secrets and variables → Actions → New repository secret. Add these four. Names must match.
+Repo **prodecapublishing/plungetx-app** → Settings → Secrets and variables → Actions → New repository secret. Three secrets. Names must match. Do not add `APPLE_TEAM_ID`.
 
 | Secret | What to paste |
 | --- | --- |
-| `ASC_KEY_ID` | The Key ID from the API key. |
-| `ASC_ISSUER_ID` | The Issuer ID. |
-| `ASC_KEY_P8` | The `.p8` file, base64-encoded, one line. On a Mac: `base64 -i AuthKey_XXXXXXXXXX.p8 \| pbcopy` |
-| `APPLE_TEAM_ID` | The 10-character Team ID. |
+| `ASC_KEY_ID` | The Key ID, 10 characters, from the API key page. |
+| `ASC_ISSUER_ID` | The Issuer ID, the UUID at the top of that page. |
+| `ASC_KEY_P8` | The `.p8` file as **one line of base64**. Not the PEM text. |
 
-`ASC_KEY_P8` is **base64**, not the raw file. The workflow decodes it.
+`ASC_KEY_P8` is base64 of the whole file, including the `-----BEGIN PRIVATE KEY-----` and `-----END PRIVATE KEY-----` lines. On a Mac, after you download `AuthKey_XXXXXXXXXX.p8`:
+
+```bash
+base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy
+```
+
+Paste that clipboard into the secret. It is one long line of letters, numbers, `+`, `/`, and maybe `=` at the end. It must not contain `BEGIN PRIVATE KEY`. The workflow base64-decodes it back into the `.p8` before signing.
 
 ## 5. Ship a TestFlight build
 
@@ -44,7 +51,7 @@ Two jobs run:
 - **simulator** builds an unsigned iOS Simulator app. It does not need the secrets. It is the compile check, and it also runs on every push to `main`.
 - **testflight** runs only when you start the workflow by hand. It signs with the API key, uses automatic signing, increments the build number from the GitHub run number, and uploads to TestFlight.
 
-The first signed build can fail if the App ID does not exist yet or HealthKit is not enabled on it. Create the identifier, turn on HealthKit, and run the workflow again. You do not need a Mac for that retry.
+The App ID, HealthKit, and the App Store Connect record are already in place, so the first signed build only needs the three secrets above. You do not need a Mac for that run.
 
 After the upload, App Store Connect → TestFlight. The first build waits on export compliance. The app sets “no non-exempt encryption,” so that question should clear itself. Add yourself as an internal tester.
 
