@@ -29,6 +29,8 @@
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
 	<string>PlungeTX reads heart rate from Apple Health so you can see it during a plunge, sauna, or contrast session. Readings stay on this iPhone and are not used for ads.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>PlungeTX does not write to Apple Health; this permission is not requested.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
