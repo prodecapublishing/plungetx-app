@@ -80,6 +80,16 @@ async function login(base, cfg, page) {
   return hubRequest({ url, method: 'POST', form, user: cfg.user, pass: cfg.pass });
 }
 
+function netMessage(res) {
+  switch (res.code) {
+    case -1009: return 'iPhone is blocking PlungeTX from your home network. Turn on Local Network for PlungeTX in iPhone Settings, then tap Find sensors again.';
+    case -1001: return 'The hub did not answer. Check that this phone is on the same Wi-Fi as the hub and that the IP address matches the MOCREO app (Hub Settings → IP Address).';
+    case -1003:
+    case -1004: return 'Could not reach a hub at that address. Check the IP address in the MOCREO app (Hub Settings → IP Address).';
+    default: return (res.message || 'The hub did not answer.') + (res.code ? ` (error ${res.code})` : '');
+  }
+}
+
 /**
  * Read all sensors. Resolves { ok, sensors, message, diag }.
  * `diag` is a short look at the page when nothing could be read.
@@ -90,7 +100,13 @@ export async function readHub(cfg) {
   const get = () => hubRequest({ url: base + '/sensors', user: cfg.user || 'admin', pass: cfg.pass || '' });
   let res = await get();
   if (!res) return { ok: false, sensors: [], message: 'Hub readings work in the iPhone app.' };
-  if (!res.ok) return { ok: false, sensors: [], message: res.message || 'The hub did not answer. Is this phone on the same Wi-Fi?' };
+  // iOS fails the first request while its "find devices on your local network"
+  // prompt is on screen, so give the person time to tap Allow, then try again.
+  if (!res.ok && cfg.retry !== false) {
+    await new Promise((done) => setTimeout(done, 4000));
+    res = await get();
+  }
+  if (!res.ok) return { ok: false, sensors: [], message: netMessage(res), blocked: res.code === -1009 };
   if (res.status === 401) return { ok: false, sensors: [], message: 'The hub rejected the password.' };
   if (isLoginPage(res)) {
     const done = await login(base, cfg, res);

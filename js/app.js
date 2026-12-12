@@ -1,7 +1,7 @@
 import { store, exportBackup, normalizeBackup } from './store.js';
 import { createAudio } from './audio.js';
 import { createVoice, CLIP_IDS } from './voice.js';
-import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart, latestHeart, ownMusicSession, duckOthers, savePhoto } from './native.js';
+import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart, latestHeart, ownMusicSession, duckOthers, savePhoto, openAppSettings } from './native.js';
 import { mergeSamples, summarizeHr, hrShareLine, chartSvg } from './heart.js';
 import { readHub } from './hub.js';
 import {
@@ -584,7 +584,7 @@ function applyHubTemp(role, tempF) {
 }
 async function pollHub() {
   if (!sess || sess.over || !hubOn()) return;
-  const res = await readHub(S.g.hub);
+  const res = await readHub({ ...S.g.hub, retry: false });
   if (!sess || sess.over) return;
   if (!res.ok) { hubErr = res.message || 'Sensor not reachable.'; return; }
   hubErr = '';
@@ -2314,9 +2314,18 @@ function setupHubSetting() {
     wait.className = 'hint';
     wait.textContent = 'Looking for the hub…';
     list.appendChild(wait);
+    wait.textContent = 'Looking for the hub… If iPhone asks to find devices on your local network, tap Allow.';
     const res = await readHub(h);
     if (!res.ok) {
       wait.textContent = res.message + (res.diag ? ` (${res.diag})` : '');
+      if (res.blocked) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'btn2';
+        open.textContent = 'Open iPhone Settings';
+        open.onclick = openAppSettings;
+        list.appendChild(open);
+      }
       return;
     }
     h.known = res.sensors.map((x) => ({ sn: x.sn, model: x.model }));
