@@ -2,6 +2,7 @@ inspo/
 .DS_Store
 node_modules/
 www/
+_site/
 ios/App/Pods/
 ios/App/build/
 ios/DerivedData/
