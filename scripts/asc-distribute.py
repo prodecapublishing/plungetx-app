@@ -167,8 +167,9 @@ def prepare():
     pem = work / "distribution.pem"
     p12 = work / "distribution.p12"
     subprocess.check_call(["openssl", "x509", "-inform", "DER", "-in", str(cer_path), "-out", str(pem)])
+    # macOS `security import` rejects the default OpenSSL 3 PKCS#12 MAC.
     subprocess.check_call([
-        "openssl", "pkcs12", "-export", "-inkey", str(key_file), "-in", str(pem),
+        "openssl", "pkcs12", "-export", "-legacy", "-inkey", str(key_file), "-in", str(pem),
         "-out", str(p12), "-passout", f"pass:{password}",
     ])
     subprocess.check_call(["security", "create-keychain", "-p", password, str(keychain)])
