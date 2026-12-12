@@ -323,8 +323,19 @@ public class MocreoHubPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegat
     public let identifier = "MocreoHubPlugin"
     public let jsName = "MocreoHub"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise)
     ]
+
+    /// Opens PlungeTX's page in iPhone Settings, where Local Network can be turned on.
+    @objc func openSettings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+            call.resolve()
+        }
+    }
 
     private var basicUser: String?
     private var basicPass: String?
@@ -375,7 +386,7 @@ public class MocreoHubPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegat
         basicPass = call.getString("pass")
         session.dataTask(with: req) { data, response, error in
             if let error = error {
-                call.resolve(["ok": false, "message": error.localizedDescription])
+                call.resolve(["ok": false, "code": (error as NSError).code, "message": error.localizedDescription])
                 return
             }
             let http = response as? HTTPURLResponse

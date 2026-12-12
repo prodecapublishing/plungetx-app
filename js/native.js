@@ -168,3 +168,9 @@ export async function hubRequest(opts) {
   try { return await p.request(opts); }
   catch (e) { return { ok: false, message: (e && e.message) || 'The hub did not answer.' }; }
 }
+
+/** Open PlungeTX's page in iPhone Settings (Local Network, Photos, and so on). */
+export function openAppSettings() {
+  const p = plugin('MocreoHub');
+  if (p && p.openSettings) p.openSettings().catch(() => {});
+}

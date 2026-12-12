@@ -59,6 +59,9 @@ function isLoginPage(res) {
   return /type\s*=\s*["']?password/i.test(res.body || '') || /\/login/i.test(res.url || '');
 }
 
+// The H1 portal's form posts `user`, `passwd` and `path` to /login (the same
+// fields a working Home Assistant setup uses). Anything else the form carries,
+// such as a token in a hidden field, is sent along too.
 async function login(base, cfg, page) {
   let action = '/login';
   const form = {};
@@ -66,18 +69,31 @@ async function login(base, cfg, page) {
     const doc = new DOMParser().parseFromString(page.body || '', 'text/html');
     const el = doc.querySelector('form');
     if (el && el.getAttribute('action')) action = el.getAttribute('action');
-    let userSet = false;
     doc.querySelectorAll('input[name]').forEach((input) => {
       const type = (input.getAttribute('type') || 'text').toLowerCase();
       const name = input.getAttribute('name');
       if (type === 'password') form[name] = cfg.pass || '';
-      else if (type === 'hidden') form[name] = input.getAttribute('value') || '';
-      else if (!userSet && (type === 'text' || type === 'email')) { form[name] = cfg.user || 'admin'; userSet = true; }
+      else if (type === 'text' || type === 'email') form[name] = cfg.user || 'admin';
+      else if (type !== 'submit' && type !== 'button' && type !== 'checkbox') form[name] = input.getAttribute('value') || '';
     });
-  } catch (e) { /* fall back to common names */ }
-  if (!Object.keys(form).length) { form.username = cfg.user || 'admin'; form.password = cfg.pass || ''; }
+  } catch (e) { /* use the known fields below */ }
+  form.user = cfg.user || 'admin';
+  form.passwd = cfg.pass || '';
+  if (!form.path) form.path = '/';
   const url = new URL(action, base + '/login').href;
-  return hubRequest({ url, method: 'POST', form, user: cfg.user, pass: cfg.pass });
+  const res = await hubRequest({ url, method: 'POST', form, user: cfg.user, pass: cfg.pass });
+  if (res) res.fields = Object.keys(form);
+  return res;
+}
+
+function netMessage(res) {
+  switch (res.code) {
+    case -1009: return 'iPhone is blocking PlungeTX from your home network. Turn on Local Network for PlungeTX in iPhone Settings, then tap Find sensors again.';
+    case -1001: return 'The hub did not answer. Check that this phone is on the same Wi-Fi as the hub and that the IP address matches the MOCREO app (Hub Settings → IP Address).';
+    case -1003:
+    case -1004: return 'Could not reach a hub at that address. Check the IP address in the MOCREO app (Hub Settings → IP Address).';
+    default: return (res.message || 'The hub did not answer.') + (res.code ? ` (error ${res.code})` : '');
+  }
 }
 
 /**
@@ -90,16 +106,35 @@ export async function readHub(cfg) {
   const get = () => hubRequest({ url: base + '/sensors', user: cfg.user || 'admin', pass: cfg.pass || '' });
   let res = await get();
   if (!res) return { ok: false, sensors: [], message: 'Hub readings work in the iPhone app.' };
-  if (!res.ok) return { ok: false, sensors: [], message: res.message || 'The hub did not answer. Is this phone on the same Wi-Fi?' };
-  if (res.status === 401) return { ok: false, sensors: [], message: 'The hub rejected the password.' };
-  if (isLoginPage(res)) {
+  // iOS fails the first request while its "find devices on your local network"
+  // prompt is on screen, so give the person time to tap Allow, then try again.
+  if (!res.ok && cfg.retry !== false) {
+    await new Promise((done) => setTimeout(done, 4000));
+    res = await get();
+  }
+  if (!res.ok) return { ok: false, sensors: [], message: netMessage(res), blocked: res.code === -1009 };
+  if (res.status === 401) return { ok: false, sensors: [], message: 'The hub asked for a different password (HTTP 401). Check the portal password.' };
+  let sensors = parseSensors(res.body || '');
+  if (!sensors.length && isLoginPage(res)) {
     const done = await login(base, cfg, res);
     if (!done || !done.ok) return { ok: false, sensors: [], message: (done && done.message) || 'Could not log in to the hub.' };
-    res = await get();
-    if (!res || !res.ok) return { ok: false, sensors: [], message: (res && res.message) || 'The hub did not answer after login.' };
-    if (isLoginPage(res)) return { ok: false, sensors: [], message: 'The hub rejected the password.' };
+    sensors = parseSensors(done.body || '');
+    if (!sensors.length) {
+      res = await get();
+      if (!res || !res.ok) return { ok: false, sensors: [], message: (res && res.message) || 'The hub did not answer after login.' };
+      sensors = parseSensors(res.body || '');
+    }
+    if (!sensors.length && isLoginPage(res)) {
+      const said = textOf(done.body || '').trim().slice(0, 120);
+      const where = String(done.url || '').replace(/^https?:\/\/[^/]+/, '') || '/';
+      return {
+        ok: false,
+        sensors: [],
+        message: 'The hub did not accept that login. Check the portal password (the default is “password”).',
+        diag: `login HTTP ${done.status} → ${where}; sent ${(done.fields || []).join(', ')}${said ? '; hub said: ' + said : ''}`
+      };
+    }
   }
-  const sensors = parseSensors(res.body || '');
   if (!sensors.length) {
     const text = textOf(res.body || '').trim().slice(0, 240);
     return { ok: false, sensors, message: 'Reached the hub but found no sensor readings.', diag: `HTTP ${res.status} · ${text}` };
