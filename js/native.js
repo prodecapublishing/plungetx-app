@@ -160,3 +160,11 @@ export async function savePhoto(dataUrl) {
   try { return await p.saveImage({ data: dataUrl }); }
   catch (e) { return { saved: false, reason: 'error', message: (e && e.message) || 'Saving failed.' }; }
 }
+
+/** One HTTP request to the MOCREO hub on the home network. Null off the iPhone app. */
+export async function hubRequest(opts) {
+  const p = plugin('MocreoHub');
+  if (!p || !p.request) return null;
+  try { return await p.request(opts); }
+  catch (e) { return { ok: false, message: (e && e.message) || 'The hub did not answer.' }; }
+}

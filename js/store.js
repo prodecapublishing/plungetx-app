@@ -19,6 +19,11 @@ export const store = {
   }
 };
 
+function withoutHubPassword(settings) {
+  if (!settings || !settings.g || !settings.g.hub) return settings;
+  return { ...settings, g: { ...settings.g, hub: { ...settings.g.hub, pass: '' } } };
+}
+
 export function exportBackup() {
   return {
     app: 'PlungeTX',
@@ -26,7 +31,7 @@ export function exportBackup() {
     exportedAt: new Date().toISOString(),
     history: store.get('history', []),
     badges: store.get('badges', {}),
-    settings: store.get('settings', {})
+    settings: withoutHubPassword(store.get('settings', {}))
   };
 }
 

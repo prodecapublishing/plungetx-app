@@ -180,6 +180,26 @@
       </div>
     </div>
     <div class="card">
+      <h2>Sauna &amp; plunge sensors</h2>
+      <p class="hint" id="gHubWeb">Live temperature from a MOCREO hub is available in the iPhone app.</p>
+      <div id="gHubNative" hidden>
+        <div class="row" style="border:0">
+          <label for="gHub">Use MOCREO sensor temperature</label>
+          <input type="checkbox" class="sw" id="gHub">
+        </div>
+        <div class="hubform" id="gHubForm" hidden>
+          <label for="gHubHost">Hub IP address<input id="gHubHost" inputmode="decimal" placeholder="192.168.4.231" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <div class="two">
+            <label for="gHubUser">Portal user<input id="gHubUser" placeholder="admin" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label for="gHubPass">Portal password<input id="gHubPass" type="password" autocomplete="off"></label>
+          </div>
+          <button class="btn2" type="button" id="gHubTest">Find sensors</button>
+          <div id="gHubList" class="hublist"></div>
+        </div>
+        <p class="hint" id="gHubHint"></p>
+      </div>
+    </div>
+    <div class="card">
       <div class="row col" style="border:0;padding-top:0">
         <div class="between"><label for="gMusicVol">Music volume</label><span class="val" id="gMusicVolV"></span></div>
         <input type="range" id="gMusicVol" min="0" max="1" step="0.05" data-key="g.musicVol">
@@ -328,6 +348,7 @@
       <div class="ringtext"><b id="baTime">0:00</b><small id="baSmall">until plunge</small></div>
     </div>
     <p class="hrlive" id="baHr" hidden></p>
+    <p class="hubtemp" id="baHubT" hidden></p>
     <div class="s-label" id="baLabel">Breathe in</div>
     <div class="s-sub" id="baSub"></div>
   </div>
