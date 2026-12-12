@@ -43,7 +43,7 @@ jobs:
   testflight:
     name: Signed TestFlight upload
     needs: simulator
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: macos-26
     steps:
       - name: Checkout
@@ -69,27 +69,22 @@ jobs:
           mkdir -p "$HOME/private_keys" "$RUNNER_TEMP/export"
           echo "$ASC_KEY_P8" | base64 --decode > "$HOME/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           cp "$HOME/private_keys/AuthKey_${ASC_KEY_ID}.p8" "$RUNNER_TEMP/AuthKey.p8"
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>teamID</key><string>S7AR9S7F9C</string>
-            <key>uploadSymbols</key><true/>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-            <key>destination</key><string>export</string>
-          </dict></plist>
-          EOF
       - name: Archive and upload
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
         run: |
           echo "App Store build number ${{ github.run_number }}"
-          # Sign the archive. An unsigned archive never embeds App.entitlements,
-          # and export will not add HealthKit later. Identity is Apple Distribution
-          # on the App target only, so Xcode does not ask for a development profile.
+          uploaded=0
+          cleanup() {
+            if [ "$uploaded" != 1 ] && [ -f "$RUNNER_TEMP/cert_id.txt" ]; then
+              python3 scripts/asc-distribute.py --revoke "$(cat "$RUNNER_TEMP/cert_id.txt")" || true
+            fi
+          }
+          trap cleanup EXIT
+          python3 scripts/asc-distribute.py
+          PROFILE_NAME=$(cat "$RUNNER_TEMP/profile_name.txt")
           xcodebuild archive \
             -project ios/App/App.xcodeproj \
             -scheme App \
@@ -97,26 +92,20 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -allowProvisioningUpdates \
-            DEVELOPMENT_TEAM=S7AR9S7F9C \
-            CODE_SIGN_STYLE=Automatic \
+            "App:DEVELOPMENT_TEAM=S7AR9S7F9C" \
+            "App:CODE_SIGN_STYLE=Manual" \
             "App:CODE_SIGN_IDENTITY=Apple Distribution" \
-            CODE_SIGN_ENTITLEMENTS=App/App.entitlements \
+            "App:PROVISIONING_PROFILE_SPECIFIER=$PROFILE_NAME" \
+            "App:CODE_SIGN_ENTITLEMENTS=App/App.entitlements" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            MARKETING_VERSION=1.0 \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            MARKETING_VERSION=1.0
           xcodebuild \
             -exportArchive \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
           IPA=$(ls "$RUNNER_TEMP/export"/*.ipa | head -1)
           python3 scripts/check-healthkit-signing.py "$IPA"
           xcrun altool --upload-app --type ios --file "$IPA" \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          uploaded=1
