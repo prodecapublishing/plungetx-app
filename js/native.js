@@ -109,6 +109,20 @@ export async function stopHeart() {
   try { await h.stop(); } catch (e) {}
 }
 
+export function ownMusicSession(active) {
+  const mix = plugin('AudioMix');
+  if (!mix) return;
+  const run = active ? mix.begin() : mix.end();
+  if (run && run.catch) run.catch(() => {});
+}
+
+export function duckOthers(on) {
+  const mix = plugin('AudioMix');
+  if (!mix || !mix.duck) return;
+  const run = mix.duck({ on: !!on });
+  if (run && run.catch) run.catch(() => {});
+}
+
 export async function queryHeart(startMs, endMs) {
   const h = plugin('HealthHeart');
   if (!h) return [];

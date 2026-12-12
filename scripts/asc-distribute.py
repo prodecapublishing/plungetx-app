@@ -16,7 +16,7 @@ from pathlib import Path
 API = "https://api.appstoreconnect.apple.com"
 BUNDLE = "com.plungetx.app"
 TEAM = "S7AR9S7F9C"
-PROFILE_NAME = "PlungeTX App Store"
+PROFILE_NAME = "PlungeTXAppStore"
 
 
 def b64url(raw):
@@ -140,14 +140,14 @@ def prepare():
     status, profiles = api(token, "GET", "/v1/profiles?filter[profileType]=IOS_APP_STORE&limit=50")
     if status == 200 and profiles:
         for item in profiles.get("data") or []:
-            if (item.get("attributes") or {}).get("name") == "PlungeTX App Store":
+            if (item.get("attributes") or {}).get("name") == "PlungeTXAppStore":
                 api(token, "DELETE", f"/v1/profiles/{item['id']}")
                 print(f"Removed previous profile {item['id']}.")
 
     status, profile = api(token, "POST", "/v1/profiles", {
         "data": {
             "type": "profiles",
-            "attributes": {"name": "PlungeTX App Store", "profileType": "IOS_APP_STORE"},
+            "attributes": {"name": "PlungeTXAppStore", "profileType": "IOS_APP_STORE"},
             "relationships": {
                 "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
                 "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
@@ -175,7 +175,7 @@ def prepare():
         status, profile = api(token, "POST", "/v1/profiles", {
             "data": {
                 "type": "profiles",
-                "attributes": {"name": "PlungeTX App Store", "profileType": "IOS_APP_STORE"},
+                "attributes": {"name": "PlungeTXAppStore", "profileType": "IOS_APP_STORE"},
                 "relationships": {
                     "bundleId": {"data": {"type": "bundleIds", "id": bundle_uuid}},
                     "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
@@ -196,7 +196,7 @@ def prepare():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{profile_id}.mobileprovision").write_bytes(profile_bytes)
     Path(os.environ["RUNNER_TEMP"], "profile_uuid.txt").write_text(profile_id)
-    print("Installed App Store profile PlungeTX App Store.")
+    print("Installed App Store profile PlungeTXAppStore.")
 
     password = base64.b64encode(os.urandom(24)).decode()
     print(f"::add-mask::{password}")
@@ -233,13 +233,13 @@ def prepare():
   <key>teamID</key><string>S7AR9S7F9C</string>
   <key>signingCertificate</key><string>Apple Distribution</string>
   <key>provisioningProfiles</key>
-  <dict><key>com.plungetx.app</key><string>PlungeTX App Store</string></dict>
+  <dict><key>com.plungetx.app</key><string>PlungeTXAppStore</string></dict>
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
 """
     Path(os.environ["RUNNER_TEMP"], "ExportOptions.plist").write_text(plist)
-    Path(os.environ["RUNNER_TEMP"], "profile_name.txt").write_text("PlungeTX App Store")
+    Path(os.environ["RUNNER_TEMP"], "profile_name.txt").write_text("PlungeTXAppStore")
     print("Manual App Store signing material is ready.")
 
 

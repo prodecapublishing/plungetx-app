@@ -27,7 +27,7 @@ function silentWav() {
   return 'data:audio/wav;base64,' + btoa(s);
 }
 
-export function createAudio({ musicVol }) {
+export function createAudio({ musicVol, onDuckOthers, onSession }) {
   let ctx = null;
   let master = null;
   let musicGain = null;
@@ -37,6 +37,8 @@ export function createAudio({ musicVol }) {
   let amb = null;
   let prevAmb = null;
   let ducked = false;
+  let ownMusic = false;
+  const filePlayers = new Set();
   const keep = new Audio(silentWav());
   keep.loop = true;
   keep.preload = 'auto';
@@ -97,17 +99,33 @@ export function createAudio({ musicVol }) {
     src.start();
   }
 
+  function musicLevel(vol) {
+    return Math.max(0, Math.min(1, vol * (ducked ? 0.35 : 1)));
+  }
+
   function applyMusic(vol) {
+    const level = musicLevel(vol);
+    filePlayers.forEach((player) => {
+      if (player.alive && player.el) player.el.volume = level;
+    });
     if (!musicGain || !ctx) return;
     const now = ctx.currentTime;
-    const target = Math.max(0, vol) * (ducked ? 0.35 : 1);
     musicGain.gain.cancelScheduledValues(now);
-    musicGain.gain.setTargetAtTime(target, now, 0.2);
+    musicGain.gain.setTargetAtTime(Math.max(0.0001, level), now, 0.2);
   }
 
   function duck(on) {
     ducked = !!on;
     applyMusic(musicVol());
+    if (ownMusic && onDuckOthers) onDuckOthers(!!on);
+  }
+
+  function setOwnMusic(on) { ownMusic = !!on; }
+
+  function armSession() { if (onSession) onSession(true); }
+  function disarmSession() {
+    ownMusic = false;
+    if (onSession) onSession(false);
   }
 
   function keepAlive(on) {
@@ -122,10 +140,16 @@ export function createAudio({ musicVol }) {
 
   function suspend() {
     if (ctx && ctx.state === 'running') ctx.suspend();
+    filePlayers.forEach((player) => { try { player.el.pause(); } catch (e) {} });
   }
 
   function resume() {
     if (ctx && ctx.state !== 'running') ctx.resume();
+    filePlayers.forEach((player) => {
+      if (!player.alive) return;
+      const pending = player.el.play();
+      if (pending && pending.catch) pending.catch(() => {});
+    });
     if (keeping) {
       const pending = keep.play();
       if (pending && pending.catch) pending.catch(() => {});
@@ -267,54 +291,54 @@ export function createAudio({ musicVol }) {
     }
   }
 
-  const fileBuffers = new Map();
-  function loadFile(url) {
-    if (fileBuffers.has(url)) return fileBuffers.get(url);
-    const pending = fetch(new URL(url, document.baseURI))
-      .then((res) => {
-        if (!res.ok) throw new Error('missing ' + url);
-        return res.arrayBuffer();
-      })
-      .then((raw) => ctx.decodeAudioData(raw.slice(0)));
-    fileBuffers.set(url, pending);
-    return pending;
-  }
-
-  /** A recorded bed. Loops through musicGain so the voice duck and volume slider still apply. */
+  /** A recorded bed. Plays the file itself so iOS does not have to decode the whole MP3 into memory. */
   class FileBed {
-    constructor(url) { this.url = url; this.nodes = []; this.alive = true; }
+    constructor(url) {
+      this.el = new Audio(new URL(url, document.baseURI).href);
+      this.el.loop = true;
+      this.el.preload = 'auto';
+      this.el.playsInline = true;
+      this.alive = true;
+      this.fadeTimer = 0;
+    }
     start(fade = 3) {
-      const now = ctx.currentTime;
-      this.out = ctx.createGain();
-      this.out.gain.setValueAtTime(0.0001, now);
-      this.out.gain.exponentialRampToValueAtTime(1.15, now + fade);
-      this.out.connect(musicGain);
-      loadFile(this.url).then((buffer) => {
-        if (!this.alive || !ctx) return;
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        src.loop = true;
-        src.connect(this.out);
-        src.start();
-        this.nodes.push(src);
-      }).catch(() => {});
+      filePlayers.add(this);
+      const target = musicLevel(musicVol());
+      this.el.volume = 0.001;
+      const pending = this.el.play();
+      if (pending && pending.catch) {
+        pending.catch((err) => console.warn('PlungeTX music', this.el.src, err && err.message));
+      }
+      const steps = 10;
+      let i = 0;
+      const tick = () => {
+        if (!this.alive) return;
+        i += 1;
+        this.el.volume = Math.min(1, target * (i / steps));
+        if (i < steps) this.fadeTimer = setTimeout(tick, (fade * 1000) / steps);
+      };
+      tick();
       return this;
     }
     stop(fade = 2) {
       this.alive = false;
-      if (!this.out || !ctx) return;
-      const now = ctx.currentTime;
-      const out = this.out;
-      const nodes = this.nodes;
-      try {
-        out.gain.cancelScheduledValues(now);
-        out.gain.setValueAtTime(Math.max(out.gain.value, 0.0001), now);
-        out.gain.exponentialRampToValueAtTime(0.0001, now + fade);
-      } catch (e) {}
-      setTimeout(() => {
-        nodes.forEach((node) => { try { node.stop(); } catch (e) {} });
-        try { out.disconnect(); } catch (e) {}
-      }, fade * 1000 + 300);
+      filePlayers.delete(this);
+      clearTimeout(this.fadeTimer);
+      const el = this.el;
+      const startVol = el.volume || 0.001;
+      const steps = 8;
+      let i = 0;
+      const tick = () => {
+        i += 1;
+        el.volume = Math.max(0, startVol * (1 - i / steps));
+        if (i < steps) setTimeout(tick, (fade * 1000) / steps);
+        else {
+          el.pause();
+          el.removeAttribute('src');
+          try { el.load(); } catch (e) {}
+        }
+      };
+      tick();
     }
   }
 
@@ -327,12 +351,12 @@ export function createAudio({ musicVol }) {
 
   function playTrack(key, fade = 4) {
     if (amb) { amb.stop(fade); amb = null; }
-    if (key && key !== 'off' && ensure()) amb = startBed(key, fade);
+    if (key && key !== 'off' && key !== 'own' && ensure()) amb = startBed(key, fade);
   }
 
   function preview(key) {
     stopPreview();
-    if (!key || key === 'off' || !ensure()) return null;
+    if (!key || key === 'off' || key === 'own' || !ensure()) return null;
     prevAmb = startBed(key, 1.5);
     return prevAmb;
   }
@@ -395,6 +419,9 @@ export function createAudio({ musicVol }) {
     suspend,
     resume,
     playTrack,
+    setOwnMusic,
+    armSession,
+    disarmSession,
     preview,
     stopPreview,
     whoosh,

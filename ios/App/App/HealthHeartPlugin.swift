@@ -1,3 +1,4 @@
+import AVFoundation
 import Capacitor
 import HealthKit
 
@@ -118,8 +119,51 @@ public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+@objc(AudioMixPlugin)
+public class AudioMixPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "AudioMixPlugin"
+    public let jsName = "AudioMix"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "begin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "duck", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "end", returnType: CAPPluginReturnPromise)
+    ]
+
+    private let session = AVAudioSession.sharedInstance()
+
+    private func mix(duck: Bool) {
+        var options: AVAudioSession.CategoryOptions = [.mixWithOthers]
+        if duck { options.insert(.duckOthers) }
+        try? session.setCategory(.playback, mode: .default, options: options)
+        try? session.setActive(true)
+    }
+
+    @objc func begin(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.mix(duck: false)
+            call.resolve()
+        }
+    }
+
+    @objc func duck(_ call: CAPPluginCall) {
+        let on = call.getBool("on") ?? false
+        DispatchQueue.main.async {
+            self.mix(duck: on)
+            call.resolve()
+        }
+    }
+
+    @objc func end(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            try? self.session.setActive(false, options: .notifyOthersOnDeactivation)
+            call.resolve()
+        }
+    }
+}
+
 class PlungeBridgeController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(HealthHeartPlugin())
+        bridge?.registerPluginInstance(AudioMixPlugin())
     }
 }

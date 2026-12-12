@@ -333,6 +333,7 @@
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
+				PROVISIONING_PROFILE_SPECIFIER = PlungeTXAppStore;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = S7AR9S7F9C;
 				INFOPLIST_FILE = App/Info.plist;
