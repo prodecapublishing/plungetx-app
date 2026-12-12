@@ -79,7 +79,7 @@ You do not need a Mac. GitHub Actions uses a macOS runner.
 
 1. Actions → **iOS** → Run workflow → branch `main`.
 2. **simulator** always builds an unsigned iOS Simulator app. It does not need the secrets. It also runs on every push to `main`. A green run means the Xcode project still compiles.
-3. **testflight** runs only from that manual start. It signs with automatic signing for team `S7AR9S7F9C`, sets the build number from the GitHub run number, and uploads to TestFlight.
+3. **testflight** runs only from that manual start. It archives with automatic signing and the identity **Apple Distribution** (team `S7AR9S7F9C`), so Xcode creates an App Store profile. That profile does not need a registered device. A Development profile does, and the team has none. The first upload failed for that reason: the project’s Release identity was `iPhone Developer`. The build number is the GitHub run number. Export uses method `app-store-connect`, then `altool` uploads the ipa.
 4. Open [the app in App Store Connect](https://appstoreconnect.apple.com/apps/6846508018/distribution/info) → TestFlight. The app declares no non-exempt encryption, so export compliance should clear itself. Add yourself as an internal tester and install on a phone.
 5. When the build is good, submit it for App Review from the same record. Screenshots and the age-rating questionnaire have to be filled in there first. Listing text is in [app-store-listing.md](app-store-listing.md).
 
