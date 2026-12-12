@@ -48,7 +48,7 @@ public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
         let config = HKWorkoutConfiguration()
         config.activityType = .other
         config.locationType = .indoor
-        store.startWatchApp(toHandle: config) { success, error in
+        store.startWatchApp(with: config) { success, error in
             if success {
                 call.resolve(["started": true])
             } else {
