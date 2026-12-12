@@ -1,7 +1,7 @@
 import { store, exportBackup, normalizeBackup } from './store.js';
 import { createAudio } from './audio.js';
 import { createVoice, CLIP_IDS } from './voice.js';
-import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart, ownMusicSession, duckOthers } from './native.js';
+import { isNative, haptic, scheduleEnd, cancelEnd, keepAwake, setStatusBar, requestHeart, startHeart, stopHeart, queryHeart, latestHeart, ownMusicSession, duckOthers } from './native.js';
 import { mergeSamples, summarizeHr, hrShareLine, chartSvg } from './heart.js';
 import {
   C, CALM, HARD_COLD, SCAN, HARD_HEAT, SAVAGE_COLD, SAVAGE_HEAT,
@@ -151,6 +151,10 @@ function bindControls() {
     } else {
       el.value = getK(key);
       el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+        if (el.tagName === 'SELECT') {
+          audio.stopPreview();
+          clearPreviewBtn();
+        }
         setK(key, el.type === 'range' ? +el.value : el.value);
       });
     }
@@ -356,6 +360,7 @@ function pauseSession(btn, auto) {
   sess.autoPaused = !!auto;
   sess.pauseStart = Date.now();
   cancelEnd();
+  stopHrPoll();
   voice.cancel();
   audio.suspend();
   if (btn) btn.textContent = 'Resume';
@@ -368,6 +373,7 @@ function resumeSession(btn) {
   sess.autoPaused = false;
   audio.resume();
   syncEndNote();
+  if (hrState === 'live' || hrState === 'waiting') startHrPoll();
   if (btn) btn.textContent = 'Pause';
   setPlaying(true);
 }
@@ -401,6 +407,7 @@ function endSession() {
   cancelEnd();
   unwake();
   audio.disarmSession();
+  stopHrPoll();
   stopHeart();
   audio.keepAlive(false);
   audio.resume();
@@ -408,10 +415,13 @@ function endSession() {
 }
 
 let hrSamples = [];
+let hrSeen = new Set();
 let hrLast = null;
 let hrState = 'off';
 let hrMessage = '';
+let hrPoll = 0;
 const HEART_HELP = 'Tap to allow heart rate access. If you said no before, turn it on in the Health app → your profile → Apps → PlungeTX.';
+const HR_HINT = 'Start a workout on your Apple Watch for live updates';
 
 function secondsLeft() {
   if (!sess) return null;
@@ -460,47 +470,83 @@ function markContrastPhase() {
   const step = sess.steps[sess.idx];
   if (step && (step.k === 'h' || step.k === 'c')) sess.hrPhases.push({ k: step.k, start: now });
 }
+function stopHrPoll() {
+  clearInterval(hrPoll);
+  hrPoll = 0;
+}
+function startHrPoll() {
+  stopHrPoll();
+  if (!sess || sess.over || sess.paused) return;
+  hrPoll = setInterval(pollHr, 20000);
+}
+function takeHr(sample, record) {
+  if (!sess || sess.over || !sample) return;
+  const bpm = Math.round(Number(sample.bpm));
+  const t = Number(sample.t);
+  if (!bpm || !t) return;
+  const row = { bpm, t };
+  if (record && t >= sess.t0) {
+    const key = Math.round(t / 1000) + ':' + bpm;
+    if (!hrSeen.has(key)) {
+      hrSeen.add(key);
+      hrSamples.push(row);
+    }
+  }
+  if (!hrLast || t >= hrLast.t) {
+    hrLast = row;
+    hrState = 'live';
+  }
+  paintHr();
+}
+async function pollHr() {
+  if (!sess || sess.over || sess.paused || sess.type === 'breath' || !isNative() || !S.g.heart) return;
+  takeHr(await latestHeart(), true);
+}
 function paintHr() {
   const el = $('baHr');
   if (!el) return;
   if (!sess || sess.over || sess.type === 'breath' || !isNative() || !S.g.heart) {
     el.hidden = true;
+    el.textContent = '';
     return;
   }
   el.hidden = false;
-  if (hrState === 'denied') {
+  if (hrState === 'denied' && !hrLast) {
     el.textContent = (hrMessage ? hrMessage + ' ' : '') + HEART_HELP;
     return;
   }
   if (!hrLast) {
-    el.textContent = 'Waiting for Apple Watch. Heart rate in Health can lag when no workout is running.';
+    el.textContent = HR_HINT;
     return;
   }
-  const ago = Math.max(0, Math.round((Date.now() - hrLast.t) / 1000));
-  el.textContent = ago < 8 ? `${hrLast.bpm} bpm` : `${hrLast.bpm} bpm · last reading ${ago}s ago`;
+  const ago = Math.max(0, Date.now() - hrLast.t);
+  const age = ago < 45000 ? 'just now' : Math.round(ago / 60000) + ' min ago';
+  el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9z"/></svg><b>' + hrLast.bpm + ' bpm</b> <small>' + age + '</small>';
 }
 async function beginHeart() {
   hrSamples = [];
+  hrSeen = new Set();
   hrLast = null;
   hrState = 'off';
   hrMessage = '';
+  stopHrPoll();
   paintHr();
   if (!sess || sess.type === 'breath' || !isNative() || !S.g.heart) return;
   const auth = await requestHeart();
+  if (!sess || sess.over) return;
   if (!auth || !auth.granted) {
     hrState = 'denied';
     hrMessage = (auth && auth.message) || '';
     paintHr();
     return;
   }
-  hrState = 'waiting';
-  const ok = await startHeart(sess.t0, (sample) => {
-    hrSamples.push(sample);
-    hrLast = sample;
-    hrState = 'live';
-    paintHr();
-  });
-  if (!ok) hrState = 'denied';
+  takeHr(await latestHeart(), false);
+  if (!sess || sess.over) return;
+  if (!hrLast) hrState = 'waiting';
+  const ok = await startHeart(sess.t0, (sample) => takeHr(sample, true));
+  if (!sess || sess.over) return;
+  if (!ok && !hrLast) hrState = 'denied';
+  else startHrPoll();
   paintHr();
 }
 async function attachHeart(entry, started, phases) {

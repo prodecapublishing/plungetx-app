@@ -388,7 +388,9 @@ h1, h2, h3, .display { font-family: var(--display); margin: 0; text-wrap: balanc
 .card h2 { font-size: 16px; margin-bottom: 4px; }
 .hint { color: var(--mist); font-size: 14px; margin: 8px 0 0; }
 .hint.brutal { color: #8a3b32; font-weight: 600; }
-.hrlive { margin: 8px 0 0; text-align: center; color: var(--frost); font-variant-numeric: tabular-nums; font-weight: 600; }
+.hrlive { margin: 4px 0 0; text-align: center; color: var(--frost); font-variant-numeric: tabular-nums; font-weight: 600; }
+.hrlive svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
+.hrlive small { font-weight: 500; font-size: 13px; color: var(--mist); margin-left: 6px; }
 .hrsum { margin: 8px 0 18px; }
 .hrdur { font-family: var(--display); font-size: 56px; line-height: 1; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
 .hrstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 12px; }

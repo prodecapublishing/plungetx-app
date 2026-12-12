@@ -10,7 +10,8 @@ public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "requestAuthorization", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "query", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "query", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "latest", returnType: CAPPluginReturnPromise)
     ]
 
     private let store = HKHealthStore()
@@ -93,6 +94,24 @@ public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
         store.execute(sampleQuery)
     }
 
+    /// Newest heart-rate sample from the last 10 minutes, for the line under the timer.
+    @objc func latest(_ call: CAPPluginCall) {
+        let start = Date().addingTimeInterval(-10 * 60)
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+        let sampleQuery = HKSampleQuery(sampleType: hrType, predicate: predicate, limit: 1, sortDescriptors: [sort]) { [weak self] _, samples, _ in
+            let row = self?.payload(samples).first
+            DispatchQueue.main.async {
+                if let row = row {
+                    call.resolve(["sample": row])
+                } else {
+                    call.resolve([:])
+                }
+            }
+        }
+        store.execute(sampleQuery)
+    }
+
     private func stopQuery() {
         if let liveQuery = liveQuery {
             store.stop(liveQuery)
@@ -103,8 +122,11 @@ public class HealthHeartPlugin: CAPPlugin, CAPBridgedPlugin {
     private func emit(_ samples: [HKSample]?) {
         let rows = payload(samples)
         guard !rows.isEmpty else { return }
-        for row in rows {
-            notifyListeners("sample", data: row)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            for row in rows {
+                self.notifyListeners("sample", data: row)
+            }
         }
     }
 

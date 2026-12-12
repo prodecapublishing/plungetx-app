@@ -286,40 +286,52 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
       this.timers.forEach(clearInterval);
       this.timers = [];
       if (!this.out || !ctx) return;
-      const now = ctx.currentTime;
       const out = this.out;
       const nodes = this.nodes;
+      const halt = () => {
+        nodes.forEach((node) => { try { if (node.stop) node.stop(); } catch (e) {} });
+        try { out.disconnect(); } catch (e) {}
+      };
+      if (fade <= 0) { halt(); return; }
+      const now = ctx.currentTime;
       try {
         out.gain.cancelScheduledValues(now);
         out.gain.setValueAtTime(Math.max(out.gain.value, 0.0001), now);
         out.gain.exponentialRampToValueAtTime(0.0001, now + fade);
       } catch (e) {}
-      setTimeout(() => {
-        nodes.forEach((node) => { try { if (node.stop) node.stop(); } catch (e) {} });
-        try { out.disconnect(); } catch (e) {}
-      }, fade * 1000 + 300);
+      setTimeout(halt, fade * 1000 + 300);
     }
   }
 
-  /** A recorded bed. Plays the file itself so iOS does not have to decode the whole MP3 into memory. */
+  let musicEl = null;
+  function musicElement() {
+    if (musicEl) return musicEl;
+    musicEl = new Audio();
+    musicEl.loop = true;
+    musicEl.preload = 'auto';
+    musicEl.playsInline = true;
+    musicEl.setAttribute('playsinline', '');
+    musicEl.style.display = 'none';
+    document.body.appendChild(musicEl);
+    watchMedia(musicEl, 'music');
+    return musicEl;
+  }
+
+  /** One shared element, so a preview and the session bed cannot both play. */
   class FileBed {
     constructor(url) {
-      this.el = new Audio(new URL(url, document.baseURI).href);
-      this.el.loop = true;
-      this.el.preload = 'auto';
-      this.el.playsInline = true;
-      this.el.setAttribute('playsinline', '');
-      this.el.style.display = 'none';
-      document.body.appendChild(this.el);
+      this.href = new URL(url, document.baseURI).href;
+      this.el = musicElement();
       this.alive = true;
       this.fadeTimer = 0;
-      watchMedia(this.el, url);
     }
     start(fade = 3) {
+      [...filePlayers].forEach((player) => { if (player !== this) player.stop(0); });
       filePlayers.add(this);
       const target = musicLevel(musicVol());
+      if (this.el.src !== this.href) this.el.src = this.href;
       this.el.volume = 0.001;
-      logPlay(this.el.play(), url);
+      logPlay(this.el.play(), this.href);
       const steps = 10;
       let i = 0;
       const tick = () => {
@@ -336,19 +348,16 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
       filePlayers.delete(this);
       clearTimeout(this.fadeTimer);
       const el = this.el;
+      if (fade <= 0) { el.pause(); return; }
       const startVol = el.volume || 0.001;
       const steps = 8;
       let i = 0;
       const tick = () => {
+        if (filePlayers.size) return;
         i += 1;
         el.volume = Math.max(0, startVol * (1 - i / steps));
         if (i < steps) setTimeout(tick, (fade * 1000) / steps);
-        else {
-          el.pause();
-          el.removeAttribute('src');
-          try { el.load(); } catch (e) {}
-          if (el.parentNode) el.parentNode.removeChild(el);
-        }
+        else el.pause();
       };
       tick();
     }
@@ -362,19 +371,23 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
   }
 
   function playTrack(key, fade = 4) {
-    if (amb) { amb.stop(fade); amb = null; }
+    stopPreview();
+    if (amb) { amb.stop(key ? 0 : fade); amb = null; }
     if (key && key !== 'off' && key !== 'own' && ensure()) amb = startBed(key, fade);
   }
 
   function preview(key) {
     stopPreview();
     if (!key || key === 'off' || key === 'own' || !ensure()) return null;
-    prevAmb = startBed(key, 1.5);
+    prevAmb = startBed(key, 0.4);
     return prevAmb;
   }
 
   function stopPreview() {
-    if (prevAmb) { prevAmb.stop(1); prevAmb = null; }
+    if (!prevAmb) return;
+    const bed = prevAmb;
+    prevAmb = null;
+    bed.stop(0);
   }
 
   function whoosh(dur, up) {

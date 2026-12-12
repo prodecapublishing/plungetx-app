@@ -123,6 +123,21 @@ export function duckOthers(on) {
   if (run && run.catch) run.catch(() => {});
 }
 
+export async function latestHeart() {
+  const h = plugin('HealthHeart');
+  if (!h || !h.latest) return null;
+  try {
+    const res = await h.latest();
+    const sample = res && res.sample;
+    const bpm = Math.round(Number(sample && sample.bpm));
+    const t = Number(sample && sample.t);
+    if (!bpm || !t) return null;
+    return { bpm, t };
+  } catch (e) {
+    return null;
+  }
+}
+
 export async function queryHeart(startMs, endMs) {
   const h = plugin('HealthHeart');
   if (!h) return [];
