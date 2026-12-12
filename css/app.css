@@ -388,9 +388,17 @@ h1, h2, h3, .display { font-family: var(--display); margin: 0; text-wrap: balanc
 .card h2 { font-size: 16px; margin-bottom: 4px; }
 .hint { color: var(--mist); font-size: 14px; margin: 8px 0 0; }
 .hint.brutal { color: #8a3b32; font-weight: 600; }
-.hrlive { margin: 4px 0 0; text-align: center; color: var(--frost); font-variant-numeric: tabular-nums; font-weight: 600; }
-.hrlive svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
-.hrlive small { font-weight: 500; font-size: 13px; color: var(--mist); margin-left: 6px; }
+.hrlive { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--frost); font-variant-numeric: tabular-nums; text-align: center; }
+.hrlive.msg { font-size: 14px; color: #93b3bd; max-width: 30ch; }
+.hrrow { display: flex; align-items: center; gap: 10px; line-height: 1; }
+.hrlive b { font-family: var(--display); font-size: clamp(48px, 14vw, 64px); font-weight: 700; letter-spacing: -0.03em; color: white; }
+.hrunit { font-size: 15px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #93b3bd; align-self: flex-end; padding-bottom: 8px; }
+.hrbeat { width: 34px; height: 34px; color: #ff5a5f; }
+.hrlive.live .hrbeat { animation: hrbeat 0.83s ease-in-out infinite; }
+.hrlive small { font-size: 13px; font-weight: 500; color: #93b3bd; max-width: 32ch; }
+.hrlive.stale b, .hrlive.stale .hrbeat { opacity: 0.45; }
+@keyframes hrbeat { 0%, 60%, 100% { transform: scale(1); } 15% { transform: scale(1.22); } 30% { transform: scale(0.96); } }
+@media (prefers-reduced-motion: reduce) { .hrlive.live .hrbeat { animation: none; } }
 .hrsum { margin: 8px 0 18px; }
 .hrdur { font-family: var(--display); font-size: 56px; line-height: 1; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
 .hrstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 12px; }
@@ -600,7 +608,7 @@ body[data-view="bath"] { background: var(--abyss); color: var(--frost); }
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 18px; min-height: 0; user-select: none; -webkit-user-select: none;
 }
-.orbwrap { width: min(78vw, 320px); aspect-ratio: 1; display: grid; place-items: center; position: relative; }
+.orbwrap { width: min(78vw, 320px, 44svh); aspect-ratio: 1; display: grid; place-items: center; position: relative; }
 .orb {
   width: 100%; aspect-ratio: 1; border-radius: 50%;
   background: radial-gradient(circle at 38% 32%, #bdf1f6 0%, #5cc6d5 28%, #1b7f92 62%, #0d4757 100%);
