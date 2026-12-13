@@ -27,7 +27,7 @@ if (typeof S.g.heart !== 'boolean') S.g.heart = false;
 if (!S.g.hub || typeof S.g.hub !== 'object') S.g.hub = { on: false, host: '', user: 'admin', pass: '', map: {} };
 if (!S.g.hub.map || typeof S.g.hub.map !== 'object') S.g.hub.map = {};
 if (S.s.track === 'cedar') S.s.track = 'firstlight';
-if (!['off', 'firstlight', 'hearth', 'stillness', 'own'].includes(S.s.track)) S.s.track = 'firstlight';
+if (!['off', 'firstlight', 'hearth', 'stillness', 'afterburn', 'own'].includes(S.s.track)) S.s.track = 'firstlight';
 
 const PACE = { slow: 4.6, standard: 3.4, fast: 2.4 };
 const PRESETS = { beginner: 60, intermediate: 120, advanced: 240 };
@@ -125,12 +125,13 @@ const HEAT_TRACKS = [
   { id: 'own', name: 'My own music', line: OWN_LINE },
   { id: 'firstlight', name: 'First Light', line: 'Soft piano and slow ambient pads.' },
   { id: 'hearth', name: 'Soft Rain', line: 'Rain over a slow, warm ambient bed.' },
-  { id: 'stillness', name: 'Stillness', line: 'Ethereal, tape-soft meditation.' }
+  { id: 'stillness', name: 'Stillness', line: 'Ethereal, tape-soft meditation.' },
+  { id: 'afterburn', name: 'Afterburn (EDM)', line: '124 BPM build and drop. Made for PlungeTX.' }
 ];
 
 function fillTracks() {
   const html = '<option value="own">My own music</option>' + Object.entries(audio.tracks)
-    .filter(([, track]) => !track.file)
+    .filter(([, track]) => !track.file || track.cold)
     .map(([key, track]) => `<option value="${key}">${track.name}</option>`).join('');
   document.querySelectorAll('select.trk').forEach((sel) => { sel.innerHTML = html; });
   const heat = HEAT_TRACKS.map((track) => `<option value="${track.id}">${track.name}</option>`).join('');
@@ -692,7 +693,7 @@ function openQs() {
   const sel = $('qsTrack');
   const cold = role === 'c';
   const opts = cold
-    ? [['off', 'Off'], ['own', 'My own music']].concat(Object.entries(audio.tracks).filter(([, t]) => !t.file).map(([k, t]) => [k, t.name]))
+    ? [['off', 'Off'], ['own', 'My own music']].concat(Object.entries(audio.tracks).filter(([, t]) => !t.file || t.cold).map(([k, t]) => [k, t.name]))
     : HEAT_TRACKS.map((t) => [t.id, t.name]);
   sel.textContent = '';
   opts.forEach(([v, name]) => {

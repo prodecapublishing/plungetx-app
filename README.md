@@ -47,6 +47,7 @@ Breathing and cold still use the small synthesized beds. Sauna, and the hot half
 | First Light | `audio/music/first-light.mp3` | Soft piano and slow ambient pads, no percussion. About 2:04. | [First Light Particles by Yoiyami](https://opengameart.org/content/first-light-particles-%E2%80%93-cc0-atmospheric-pianoambient-track) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Soft Rain | `audio/music/soft-rain.mp3` | Rain over a slow ambient bed. About 3:14. | [It’s Pouring by SpringySpringo](https://opengameart.org/content/its-pouring) | CC0 1.0 |
 | Stillness | `audio/music/stillness.mp3` | Ethereal, tape-soft meditation. About 5:38. | [November Snow by The Cynic Project](https://opengameart.org/content/november-snow) | CC0 1.0 |
+| Afterburn (EDM) | `audio/music/afterburn.mp3` | 124 BPM build and drop: kick, claps, supersaw chords that pump with the kick, offbeat bass and a sixteenth-note arp. About 2:08. Also offered for the plunge. | Original, synthesized by `scripts/make-afterburn.py` | Owned by PlungeTX |
 
 A finished session, not one you end early, closes with “Ohhhh yeahhhh! You did it!” in the selected voice, after the completion line.
 
@@ -68,7 +69,7 @@ Results → **Export backup** downloads those three records as JSON. **Import ba
 
 ## Offline
 
-After the first online load, the service worker keeps the app shell, the fonts, the sauna music, and the voice you have selected (about 8 MB). The other two voices are cached the next time you pick them, while you are online. A later visit with no signal still opens and still speaks in the voice you already used. The cache name is `plungetx-app-v6`.
+After the first online load, the service worker keeps the app shell, the fonts, the sauna music, and the voice you have selected (about 8 MB). The other two voices are cached the next time you pick them, while you are online. A later visit with no signal still opens and still speaks in the voice you already used. The cache name is `plungetx-app-v7`.
 
 ## iPhone app
 
