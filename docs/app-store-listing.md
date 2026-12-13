@@ -29,7 +29,7 @@ Unrestricted web access: no. The app is bundled and does not browse the web, exc
 
 PlungeTX coaches the session you are actually in: breathing, a cold plunge, a sauna, or hot and cold contrast.
 
-A recorded voice counts you in, marks the time, and closes the session. Pick Harper, George, or John Rhys-Davies. Coaching can be calm, hard, or savage. Choose a music bed, including Afterburn, an original EDM track, or keep your own Spotify or Apple Music playing underneath. Change the temperature, coach, music, and narrator and music volume mid-session without stopping the timer.
+A recorded voice counts you in, marks the time, and closes the session. Pick Harper, George, or Baritone (British). Coaching can be calm, hard, or savage. Choose a music bed, including Afterburn, an original EDM track, or keep your own Spotify or Apple Music playing underneath. Change the temperature, coach, music, and narrator and music volume mid-session without stopping the timer.
 
 With Apple Watch, PlungeTX opens on your wrist when a session starts and streams your heart rate to the timer every few seconds. Each session is saved as a workout in Apple Health. Afterward you get the duration, the average, the high, the low, and a trend across the session, with contrast marking the hot and cold stretches.
 
