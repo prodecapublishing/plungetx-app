@@ -16,7 +16,7 @@ const DEF = {
   i: { preset: 'intermediate', custom: 3, prep: 2, voice: true, tempOn: true, tempF: 50, music: true, track: 'drift' },
   s: { preset: 'classic', custom: 15, voice: true, tempF: 175, music: true, track: 'firstlight' },
   c: { rounds: 3, hot: 12, cold: 2, trans: 1, order: 'hc', hotF: 175, coldF: 50, voice: true, music: true, trackHot: 'cedar', trackCold: 'drift' },
-  g: { voice: 'harper_32', musicVol: 0.7, coach: 'calm', heart: false, hub: null }
+  g: { voice: 'harper_32', musicVol: 0.7, voiceVol: 1, coach: 'calm', heart: false, hub: null }
 };
 
 const saved = store.get('settings', {});
@@ -56,12 +56,14 @@ const totalWords = (sec) => {
 
 const audio = createAudio({
   musicVol: () => S.g.musicVol,
+  voiceVol: () => S.g.voiceVol,
   onDuckOthers: (on) => duckOthers(on),
   onSession: (active) => ownMusicSession(active)
 });
 const voice = createVoice({
   voiceId: () => S.g.voice,
-  onDuck: (on) => audio.duck(on)
+  onDuck: (on) => audio.duck(on),
+  prepare: (el) => audio.voiceLevel(el)
 });
 
 let voiceOn = true;
@@ -112,6 +114,7 @@ function setK(key, value) {
   if (key === 'g.coach' && !['calm', 'hard', 'savage'].includes(value)) S.g.coach = 'calm';
   store.set('settings', S);
   if (key === 'g.musicVol') audio.applyMusic(value);
+  if (key === 'g.voiceVol') audio.voiceLevel();
   if (key === 'g.voice') warmVoice(S.g.voice);
   refresh();
 }
@@ -227,6 +230,7 @@ function refresh() {
       : 'Calm, steady guidance.';
   $('gCoachHint').classList.toggle('brutal', S.g.coach === 'savage');
   $('gMusicVolV').textContent = Math.round(S.g.musicVol * 100) + '%';
+  $('gVoiceVolV').textContent = Math.round(S.g.voiceVol * 100) + '%';
 }
 
 const PLAY = '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg>';
@@ -701,6 +705,8 @@ function openQs() {
   $('qsTrackName').textContent = cold ? 'Plunge music' : 'Sauna music';
   $('qsVol').value = S.g.musicVol;
   $('qsVolV').textContent = Math.round(S.g.musicVol * 100) + '%';
+  $('qsVVol').value = S.g.voiceVol;
+  $('qsVVolV').textContent = Math.round(S.g.voiceVol * 100) + '%';
   refresh();
   $('qs').hidden = false;
   document.body.classList.add('sharing');
@@ -744,7 +750,8 @@ $('qsTrack').onchange = () => {
   audio.playTrack(music && v !== 'own' ? v : 'off', 2);
   if (sess.paused) audio.suspend();
 };
-$('qsVol').addEventListener('input', () => { $('qsVolV').textContent = Math.round(S.g.musicVol * 100) + '%'; });
+$('qsVol').addEventListener('input', () => { $('qsVolV').textContent = Math.round(+$('qsVol').value * 100) + '%'; });
+$('qsVVol').addEventListener('input', () => { $('qsVVolV').textContent = Math.round(+$('qsVVol').value * 100) + '%'; });
 async function beginHeart() {
   startHub();
   hrSamples = [];
