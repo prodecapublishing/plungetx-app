@@ -29,7 +29,7 @@ Unrestricted web access: no. The app is bundled and does not browse the web, exc
 
 PlungeTX coaches the session you are actually in: breathing, a cold plunge, a sauna, or hot and cold contrast.
 
-A recorded voice counts you in, marks the time, and closes the session. Pick Harper, George, or John Rhys-Davies. Coaching can be calm, hard, or savage. Sauna and contrast heat can play a quiet music bed. The timer keeps going if the phone sleeps, and a notification fires when the time is up.
+A recorded voice counts you in, marks the time, and closes the session. Pick Harper, George, or Baritone (British). Coaching can be calm, hard, or savage. Sauna and contrast heat can play a quiet music bed. The timer keeps going if the phone sleeps, and a notification fires when the time is up.
 
 On iPhone you can show heart rate from Apple Health during a plunge, sauna, or contrast round. Readings come from Apple Watch and can lag when a workout is not running. Afterward you get the duration, the average, the high, the low, and a trend across the session. Contrast marks the hot and cold stretches. The same summary opens from History.
 
