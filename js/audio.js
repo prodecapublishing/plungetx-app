@@ -43,11 +43,22 @@ export function createAudio({ musicVol, voiceVol, onDuckOthers, onSession }) {
   // iOS ignores <audio>.volume (the hardware buttons own it), so a slider that
   // sets el.volume does nothing there. Where that is the case, each element is
   // routed through its own gain node once the AudioContext is running.
-  const volumeWorks = (() => {
+  // Some iOS versions report a volume write as accepted and still ignore it,
+  // so on iPhone and iPad (and in the native app) always use gain nodes.
+  const isIOS = (() => {
+    try {
+      const cap = window.Capacitor;
+      if (cap && typeof cap.getPlatform === 'function' && cap.getPlatform() === 'ios') return true;
+      const ua = navigator.userAgent || '';
+      return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    } catch (e) { return false; }
+  })();
+  const volumeWorks = !isIOS && (() => {
     try { const t = new Audio(); t.volume = 0.5; return Math.abs(t.volume - 0.5) < 0.01; }
     catch (e) { return true; }
   })();
   const routed = new WeakMap();
+  let routeError = '';
   let lastVoiceEl = null;
   function route(el) {
     if (volumeWorks || !el) return null;
@@ -62,6 +73,7 @@ export function createAudio({ musicVol, voiceVol, onDuckOthers, onSession }) {
       routed.set(el, gain);
       return gain;
     } catch (e) {
+      routeError = (e && (e.name || e.message)) || 'error';
       return null;
     }
   }
@@ -515,6 +527,13 @@ export function createAudio({ musicVol, voiceVol, onDuckOthers, onSession }) {
     duck,
     applyMusic,
     voiceLevel,
+    diag: () => ({
+      mixer: !volumeWorks,
+      state: ctx ? ctx.state : 'none',
+      music: !!(musicEl && routed.has(musicEl)),
+      voice: !!(lastVoiceEl && routed.has(lastVoiceEl)),
+      error: routeError
+    }),
     keepAlive,
     suspend,
     resume,
