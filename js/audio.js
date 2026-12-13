@@ -66,7 +66,9 @@ export function createAudio({ musicVol, voiceVol, onDuckOthers, onSession }) {
   }
   function setLevel(el, v) {
     const level = Math.max(0, Math.min(1, v));
-    const gain = routed.get(el);
+    // The music element often starts before the AudioContext is running, so
+    // routing is retried on every level change, not only when a track starts.
+    const gain = route(el) || routed.get(el);
     if (gain && ctx) {
       gain.gain.cancelScheduledValues(ctx.currentTime);
       gain.gain.setValueAtTime(level, ctx.currentTime);
@@ -131,6 +133,13 @@ export function createAudio({ musicVol, voiceVol, onDuckOthers, onSession }) {
     fxGain = ctx.createGain();
     fxGain.gain.value = 1;
     fxGain.connect(master);
+    // Once the context is running, route whatever is already playing so the
+    // sliders take effect without waiting for the next track or clip.
+    ctx.onstatechange = () => {
+      if (!ctx || ctx.state !== 'running' || volumeWorks) return;
+      filePlayers.forEach((player) => { if (player.alive && player.el) setLevel(player.el, musicLevel(musicVol())); });
+      if (lastVoiceEl) voiceLevel();
+    };
     return ctx;
   }
 
@@ -391,7 +400,6 @@ export function createAudio({ musicVol, voiceVol, onDuckOthers, onSession }) {
     start(fade = 3) {
       [...filePlayers].forEach((player) => { if (player !== this) player.stop(0); });
       filePlayers.add(this);
-      const target = musicLevel(musicVol());
       if (this.el.src !== this.href) this.el.src = this.href;
       route(this.el);
       setLevel(this.el, 0.001);
@@ -401,7 +409,8 @@ export function createAudio({ musicVol, voiceVol, onDuckOthers, onSession }) {
       const tick = () => {
         if (!this.alive) return;
         i += 1;
-        setLevel(this.el, Math.min(1, target * (i / steps)));
+        // Follow the slider (and ducking) as it is now, not as it was at start.
+        setLevel(this.el, Math.min(1, musicLevel(musicVol()) * (i / steps)));
         if (i < steps) this.fadeTimer = setTimeout(tick, (fade * 1000) / steps);
       };
       tick();
