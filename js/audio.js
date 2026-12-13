@@ -8,6 +8,7 @@ const TRACKS = {
   firstlight: { name: 'First Light', file: 'audio/music/first-light.mp3' },
   hearth: { name: 'Soft Rain', file: 'audio/music/soft-rain.mp3' },
   stillness: { name: 'Stillness', file: 'audio/music/stillness.mp3' },
+  afterburn: { name: 'Afterburn (EDM)', file: 'audio/music/afterburn.mp3', cold: true },
   still: { name: 'Still Water', chords: [[38, 45, 57], [38, 45, 55]], len: 14, wave: ['sine', 'sine'], cut: 900, water: 0.03, bells: 0.12 }
 };
 

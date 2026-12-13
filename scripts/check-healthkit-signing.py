@@ -15,6 +15,7 @@ MUSIC = (
     "audio/music/first-light.mp3",
     "audio/music/soft-rain.mp3",
     "audio/music/stillness.mp3",
+    "audio/music/afterburn.mp3",
 )
 
 
