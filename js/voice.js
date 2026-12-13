@@ -4,7 +4,7 @@ import { CLIP_IDS } from './clip-ids.js';
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=';
 
-export function createVoice({ voiceId, onDuck }) {
+export function createVoice({ voiceId, onDuck, prepare }) {
   const el = new Audio();
   el.preload = 'auto';
   el.playsInline = true;
@@ -64,6 +64,7 @@ export function createVoice({ voiceId, onDuck }) {
       advance();
     };
     el.src = clipUrl(id);
+    if (prepare) prepare(el);
     const pending = el.play();
     if (pending && pending.catch) {
       pending.catch((err) => {

@@ -27,7 +27,7 @@ function silentWav() {
   return 'data:audio/wav;base64,' + btoa(s);
 }
 
-export function createAudio({ musicVol, onDuckOthers, onSession }) {
+export function createAudio({ musicVol, voiceVol, onDuckOthers, onSession }) {
   let ctx = null;
   let master = null;
   let musicGain = null;
@@ -39,6 +39,52 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
   let ducked = false;
   let ownMusic = false;
   const filePlayers = new Set();
+  // iOS ignores <audio>.volume (the hardware buttons own it), so a slider that
+  // sets el.volume does nothing there. Where that is the case, each element is
+  // routed through its own gain node once the AudioContext is running.
+  const volumeWorks = (() => {
+    try { const t = new Audio(); t.volume = 0.5; return Math.abs(t.volume - 0.5) < 0.01; }
+    catch (e) { return true; }
+  })();
+  const routed = new WeakMap();
+  let lastVoiceEl = null;
+  function route(el) {
+    if (volumeWorks || !el) return null;
+    if (routed.has(el)) return routed.get(el);
+    if (!ctx || ctx.state !== 'running') return null;
+    try {
+      const src = ctx.createMediaElementSource(el);
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      src.connect(gain);
+      gain.connect(master);
+      routed.set(el, gain);
+      return gain;
+    } catch (e) {
+      return null;
+    }
+  }
+  function setLevel(el, v) {
+    const level = Math.max(0, Math.min(1, v));
+    const gain = routed.get(el);
+    if (gain && ctx) {
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.setValueAtTime(level, ctx.currentTime);
+    } else {
+      el.volume = level;
+    }
+  }
+  function getLevel(el) {
+    const gain = routed.get(el);
+    return gain ? gain.gain.value : el.volume;
+  }
+  /** Called before each narrator clip plays, and when the slider moves. */
+  function voiceLevel(el) {
+    if (el) lastVoiceEl = el;
+    if (!lastVoiceEl) return;
+    route(lastVoiceEl);
+    setLevel(lastVoiceEl, voiceVol ? voiceVol() : 1);
+  }
   const keep = new Audio(silentWav());
   keep.loop = true;
   keep.preload = 'auto';
@@ -119,7 +165,7 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
   function applyMusic(vol) {
     const level = musicLevel(vol);
     filePlayers.forEach((player) => {
-      if (player.alive && player.el) player.el.volume = level;
+      if (player.alive && player.el) setLevel(player.el, level);
     });
     if (!musicGain || !ctx) return;
     const now = ctx.currentTime;
@@ -347,14 +393,15 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
       filePlayers.add(this);
       const target = musicLevel(musicVol());
       if (this.el.src !== this.href) this.el.src = this.href;
-      this.el.volume = 0.001;
+      route(this.el);
+      setLevel(this.el, 0.001);
       logPlay(this.el.play(), this.href);
       const steps = 10;
       let i = 0;
       const tick = () => {
         if (!this.alive) return;
         i += 1;
-        this.el.volume = Math.min(1, target * (i / steps));
+        setLevel(this.el, Math.min(1, target * (i / steps)));
         if (i < steps) this.fadeTimer = setTimeout(tick, (fade * 1000) / steps);
       };
       tick();
@@ -366,13 +413,13 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
       clearTimeout(this.fadeTimer);
       const el = this.el;
       if (fade <= 0) { el.pause(); return; }
-      const startVol = el.volume || 0.001;
+      const startVol = getLevel(el) || 0.001;
       const steps = 8;
       let i = 0;
       const tick = () => {
         if (filePlayers.size) return;
         i += 1;
-        el.volume = Math.max(0, startVol * (1 - i / steps));
+        setLevel(el, Math.max(0, startVol * (1 - i / steps)));
         if (i < steps) setTimeout(tick, (fade * 1000) / steps);
         else el.pause();
       };
@@ -457,6 +504,7 @@ export function createAudio({ musicVol, onDuckOthers, onSession }) {
     unlock,
     duck,
     applyMusic,
+    voiceLevel,
     keepAlive,
     suspend,
     resume,

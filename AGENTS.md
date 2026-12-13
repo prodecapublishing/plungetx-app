@@ -37,4 +37,4 @@ Keep `NSHealthShareUsageDescription` and `NSHealthUpdateUsageDescription` in `io
 
 ## Audio
 
-Heat tracks are local MP3s. Play them with one shared audio element. Do not decode a whole file into a PCM buffer. Preview and the session must use that same player: Start, leaving setup, or changing tracks stops the preview first so a track cannot play twice. Cold beds are oscillators. “My own music” plays no PlungeTX track.
+Heat tracks are local MP3s. Play them with one shared audio element. Set levels with `setLevel` in `js/audio.js`, never `el.volume` directly: iOS ignores `el.volume`, so there the element is routed through a gain node. Do not decode a whole file into a PCM buffer. Preview and the session must use that same player: Start, leaving setup, or changing tracks stops the preview first so a track cannot play twice. Cold beds are oscillators. “My own music” plays no PlungeTX track.
