@@ -707,6 +707,10 @@ function openQs() {
   $('qsVolV').textContent = Math.round(S.g.musicVol * 100) + '%';
   $('qsVVol').value = S.g.voiceVol;
   $('qsVVolV').textContent = Math.round(S.g.voiceVol * 100) + '%';
+  const d = audio.diag();
+  $('qsDiag').textContent = d.mixer
+    ? `Audio: mixer on (${d.state}) · music ${d.music ? '✓' : '–'} · narrator ${d.voice ? '✓' : '–'}${d.error ? ' · ' + d.error : ''}`
+    : 'Audio: device volume';
   refresh();
   $('qs').hidden = false;
   document.body.classList.add('sharing');
