@@ -22,7 +22,7 @@ Guidance is recorded audio, not the browser's speech synthesizer. Three voices s
 | --- | --- |
 | `audio/harper_32/` | Harper |
 | `audio/george/` | George |
-| `audio/john-rhys-davies/` | John Rhys-Davies |
+| `audio/john-rhys-davies/` | Baritone (British) |
 
 Each folder has the same clips: the core cues, the finish cheer, and 48 savage lines (`savage_cold_00`–`23` and `savage_heat_00`–`23`). `audio/manifest.json` maps every clip id to the spoken line.
 
@@ -34,7 +34,7 @@ Lines that change with the setup are already split into clips, and the player qu
 - `minutes_{n}` and `minutes_{n}_thirty` during a long breath hold
 - `new_award` plus one `award_{id}` clip per new award
 
-Harper is the voice for a new phone. A saved choice of George, Harper, or John Rhys-Davies is left as it is. Preview plays a short line in the selected voice.
+Harper is the voice for a new phone. A saved choice of George, Harper, or Baritone (British) is left as it is. The Baritone folder keeps its original id, `john-rhys-davies`, so saved settings still match; the name is never shown. Preview plays a short line in the selected voice.
 
 Coaching style is Calm, Hard, or Savage. Savage is a drill-sergeant layer on top of the hard lines. During an active plunge, sauna, or contrast hold it plays one savage clip about every 30 seconds (give or take 5). Cold holds use the cold lines, heat holds use the heat lines, and contrast switches with the phase. The pool is shuffled and not repeated until every line in that pool has played. A line waits if another cue is already speaking. Breathing sessions stay quiet of savage lines. The selector says: Brutal language. Not for kids.
 
